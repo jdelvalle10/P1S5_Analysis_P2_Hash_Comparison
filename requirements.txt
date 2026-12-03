@@ -1,0 +1,5 @@
+# Exact versions pinned for step 5 (protocol section 8), the same as step 4. Tested on CPython 3.12.
+# numpy and scipy are the versions of the reference environment; matplotlib draws the figures.
+numpy==2.5.3
+scipy==1.18.1
+matplotlib==3.11.2
