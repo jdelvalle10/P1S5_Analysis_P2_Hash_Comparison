@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Offline tests of step 5 (Analysis P2, hash comparison; protocol v4.2). SYNTHETIC data only: no network, no images.
+"""Offline tests of step 5 (Analysis P2, hash comparison; protocol v4.3). SYNTHETIC data only: no network, no images.
 
     python -m unittest discover -s tests -v
 """
@@ -28,7 +28,9 @@ from make_sample import make_pinned_sample, make_sample, make_step4_sample  # no
 
 N_HALF, MIN_CELL, RESAMPLES = 120, 80, 60
 TABLES = ("step17_error_rates_by_hash.csv", "step19_flag_rate_by_cell.csv", "step19_logistic_area.csv", "step19_edit_types_paired.csv",
-          "step20_hash_summary.csv", "step20_paired_differences.csv", "step20_cochran_q.csv", "step20_mcnemar.csv")
+          "step20_hash_summary.csv", "step20_paired_differences.csv", "step20_cochran_q.csv", "step20_mcnemar.csv",
+          "step17_fpr_without_rotations.csv", "step19_flag_rate_by_cell_without_rotations.csv",
+          "step20_hash_summary_without_rotations.csv", "step20_paired_differences_without_rotations.csv")
 
 
 def run(root, out, *extra, step4="step4"):
@@ -213,6 +215,93 @@ class EndToEnd(unittest.TestCase):
                 self.assertAlmostEqual(float(r["difference"]), exp, places=8)
             self.assertGreaterEqual(float(r["p_holm"]), float(r["p_bootstrap"]))
 
+    # ---- 1.1.0: tau_high without the rotation cells
+    def _by_cell(self, h):
+        by_cell = {}
+        for r in rows(self.root / "step3" / "distances.csv"):
+            if r["hash"] == h:
+                by_cell.setdefault((r["stratum"], r["cell"]), []).append(int(r["distance_bits"]))
+        return by_cell
+
+    def test_rotation_cells_are_the_three_rotations(self):
+        self.assertEqual(p5.ROTATION_CELLS, ("rotate_1", "rotate_2", "rotate_5"))
+        meta = json.loads((self.out / "run_metadata.json").read_text())
+        self.assertEqual(meta["rotation_cells_left_out"], list(p5.ROTATION_CELLS))
+        self.assertIn("without_rotations", meta["definitions"])
+
+    def test_fpr_without_rotations_matches_a_direct_count(self):
+        table = {int(r["t_bits"]): r for r in rows(self.out / "step17_fpr_without_rotations.csv")}
+        self.assertEqual(len(table), 65)
+        for h in p5.HASHES:
+            by_cell = self._by_cell(h)
+            for t in (0, 2, 5, 11, 40):
+                fpr = np.mean([np.mean([d > t for d in v]) for (s, c), v in by_cell.items()
+                               if s == "benign" and c not in p5.ROTATION_CELLS])
+                self.assertAlmostEqual(float(table[t][f"FPR_without_rotations_{h}"]), fpr, places=8)
+                lo, hi = (float(table[t][f"FPR_without_rotations_{h}_ci_{x}"]) for x in ("low", "high"))
+                self.assertLessEqual(lo, fpr + 1e-9)
+                self.assertGreaterEqual(hi, fpr - 1e-9)
+
+    def test_tau_high_without_rotations_is_the_smallest_t_meeting_alpha(self):
+        meta = json.loads((self.out / "run_metadata.json").read_text())
+        for h in p5.HASHES:
+            by_cell = self._by_cell(h)
+            fpr = [np.mean([np.mean([d > t for d in v]) for (s, c), v in by_cell.items()
+                            if s == "benign" and c not in p5.ROTATION_CELLS]) for t in range(65)]
+            expected = next(t for t in range(65) if fpr[t] <= 0.05 + 1e-12)
+            self.assertEqual(meta["tau_high_without_rotations"][h], expected)
+            # leaving out cells cannot raise the threshold here: rotate_5 is the noisiest benign cell of the sample
+            self.assertLessEqual(expected, meta["tau_high"][h])
+
+    def test_summary_without_rotations_reads_the_curves_at_its_threshold(self):
+        step17 = {int(r["t_bits"]): r for r in rows(self.out / "step17_error_rates_by_hash.csv")}
+        nr = {int(r["t_bits"]): r for r in rows(self.out / "step17_fpr_without_rotations.csv")}
+        summ = {r["hash"]: r for r in rows(self.out / "step20_hash_summary.csv")}
+        for r in rows(self.out / "step20_hash_summary_without_rotations.csv"):
+            h, t = r["hash"], int(r["tau_high_without_rotations"])
+            self.assertEqual(int(r["tau_high"]), int(summ[h]["tau_high"]))
+            self.assertAlmostEqual(float(r["detection_at_tau_high"]), float(summ[h]["detection_at_tau_high"]), places=8)
+            self.assertAlmostEqual(float(r["FPR_at_tau_high_without_rotations"]), float(step17[t][f"FPR_{h}"]), places=8)
+            self.assertAlmostEqual(float(r["detection_at_tau_high_without_rotations"]), 1 - float(step17[t][f"FNR_{h}"]),
+                                   places=8)
+            self.assertAlmostEqual(float(r["FPR_without_rotations_at_tau_high_without_rotations"]),
+                                   float(nr[t][f"FPR_without_rotations_{h}"]), places=8)
+            self.assertLessEqual(float(r["FPR_without_rotations_at_tau_high_without_rotations"]), 0.05 + 1e-12)
+            self.assertEqual((int(r["rotation_cells_left_out"]), int(r["benign_cells_used"])), (3, 21))
+
+    def test_flag_rates_without_rotations_use_that_threshold(self):
+        meta = json.loads((self.out / "run_metadata.json").read_text())
+        table = rows(self.out / "step19_flag_rate_by_cell_without_rotations.csv")
+        self.assertEqual(sum(r["scope"] == "cell" for r in table), 4 * 39)
+        for r in table:
+            if r["scope"] != "cell" or r["cell"] not in ("rotate_5", "jpeg_q50", "splice_a10", "removal_a5"):
+                continue
+            t = meta["tau_high_without_rotations"][r["hash"]]
+            ds = self._by_cell(r["hash"])[(r["stratum"], r["cell"])]
+            self.assertEqual(int(r["tau_high_without_rotations"]), t)
+            self.assertEqual(int(r["flagged"]), sum(d > t for d in ds))
+            self.assertEqual(r["rotation_cell"], "yes" if r["cell"] == "rotate_5" else "no")
+        summ = {r["hash"]: r for r in rows(self.out / "step20_hash_summary_without_rotations.csv")}
+        for r in table:
+            if r["scope"] == "benign_equal_weight_without_rotations":
+                self.assertAlmostEqual(float(r["share_flagged"]),
+                                       float(summ[r["hash"]]["FPR_without_rotations_at_tau_high_without_rotations"]),
+                                       places=5)
+            if r["scope"] == "benign_equal_weight":
+                self.assertAlmostEqual(float(r["share_flagged"]),
+                                       float(summ[r["hash"]]["FPR_at_tau_high_without_rotations"]), places=5)
+
+    def test_paired_differences_without_rotations(self):
+        summ = {r["hash"]: r for r in rows(self.out / "step20_hash_summary_without_rotations.csv")}
+        table = rows(self.out / "step20_paired_differences_without_rotations.csv")
+        self.assertEqual(len(table), 6)
+        for r in table:
+            exp = (float(summ[r["hash_a"]]["detection_at_tau_high_without_rotations"])
+                   - float(summ[r["hash_b"]]["detection_at_tau_high_without_rotations"]))
+            self.assertAlmostEqual(float(r["difference"]), exp, places=8)
+            self.assertGreaterEqual(float(r["p_holm"]), float(r["p_bootstrap"]))
+            self.assertLessEqual(float(r["ci_low"]), float(r["difference"]) + 1e-9)
+
     def test_runs_are_deterministic(self):
         out2 = self.tmp / "out2"
         run(self.root, out2, "--no-figures")
@@ -223,10 +312,11 @@ class EndToEnd(unittest.TestCase):
         out3 = self.tmp / "out3"
         run(self.root, out3)
         figs = sorted(p.name for p in (out3 / "figures").glob("*.png"))
-        self.assertEqual(figs, sorted(["step17_error_rates_vs_t.png", "step17_fnr_vs_fpr.png"]
+        self.assertEqual(figs, sorted(["step17_error_rates_vs_t.png", "step17_fnr_vs_fpr.png",
+                                       "step17_tau_high_with_without_rotations.png"]
                                       + [f"step19_{h}_detection_by_area.png" for h in p5.HASHES]))
         meta = json.loads((out3 / "run_metadata.json").read_text())
-        self.assertEqual(len(meta["outputs_sha256"]), len(TABLES) + 6)
+        self.assertEqual(len(meta["outputs_sha256"]), len(TABLES) + 7)
 
 
 class Refusals(unittest.TestCase):

@@ -1,6 +1,6 @@
 # P1S5 Analysis P2: Hash Comparison (steps 17, 19 and 20)
 
-Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.2), on **all 2,000 originals**,
+Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.3; version 1.1.0), on **all 2,000 originals**,
 for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
 
 - **Step 17, error rates against t, the four hashes together.** The false positive rate FPR(t) (benign copies
@@ -19,6 +19,11 @@ for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
 - **Step 20, compare the hashes (paired).** Detection at τ_high and pooled AUC per hash; their differences for the
   6 pairs of hashes with a paired bootstrap and Holm's correction; per cell, Cochran's Q across the four hashes
   and exact McNemar tests for each pair (Holm).
+- **τ_high without rotations (1.1.0, protocol v4.3).** At τ_high, the three rotation cells (1°, 2°, 5°) use 92–99.5%
+  of the false-alarm budget in the 1 December 2026 run. A second reference threshold is therefore reported next to
+  the protocol's: τ_high computed from the FPR over the other 21 benign cells. At it: the FPR over all benign cells
+  and without rotations, detection, the share flagged per cell (rotation cells included) and the paired detection
+  differences. The protocol's τ_high and every 1.0.0 table are unchanged (byte-identical on the same inputs).
 
 It reads exactly **three inputs**, the outputs of the steps before it:
 - step 3 (`P1S3_Hash_Distances`): `distances.csv` (every copy's distance and mask share), `cell_counts.csv`;
@@ -121,6 +126,8 @@ Every definition is written into `run_metadata.json` (`definitions`). The main o
 | Logistic fit | Per edit type, P(flagged) = 1 / (1 + exp(−(b0 + b1 ln m))), m = mask share; CR1 standard errors clustered by original; area_90 = exp((logit 0.9 − b0) / b1), only if b1 > 0 |
 | Paired difference | Hash A − hash B on the same resamples; p = min(1, 2 (min(#Δ ≤ 0, #Δ ≥ 0) + 1) / (B + 1)); Holm over the 6 pairs |
 | Cochran's Q, McNemar | Per cell, flagged at each hash's τ_high; McNemar exact two-sided, Holm over the 6 pairs within a cell; Cochran's Q also Holm-adjusted over the cells |
+| τ_high without rotations (1.1.0) | Smallest t with FPR(t) ≤ 5%, the FPR taken over the included benign cells other than rotate_1, rotate_2 and rotate_5; FNR unchanged. Cochran's Q, McNemar and the logistic fit stay at the protocol's τ_high only |
+| Extrapolated area_90 | When `outside_observed` is yes, reports state "90% detection not reached within the tested range" instead of the fitted value |
 
 ## Output
 
@@ -135,8 +142,13 @@ Every definition is written into `run_metadata.json` (`definitions`). The main o
 | `step20_cochran_q.csv` | Per cell: originals, copies flagged per hash, Q, p, Holm-adjusted p over the cells |
 | `step20_mcnemar.csv` | Per cell and pair of hashes: discordant counts, exact p, Holm-adjusted p |
 | `figures/step17_error_rates_vs_t.png` | FPR(t) and FNR(t) of the four hashes: t = 0–64 and a zoom on 0–16, 95% bands, each hash's τ_high, the 5% line, the 32-bit line and the band of mean unrelated-photograph distances |
-| `figures/step17_fnr_vs_fpr.png` | FNR against FPR, one curve per hash, τ_high marked, with its FPR and FNR in the legend |
-| `figures/step19_<hash>_detection_by_area.png` | Share flagged per editing cell against its mean mask share, with the logistic fit per edit type |
+| `figures/step17_fnr_vs_fpr.png` | FNR against FPR, one curve per hash, τ_high marked (diamond) and, from 1.1.0, τ_high without rotations (open square), with their FPR and FNR in the legend |
+| `figures/step19_<hash>_detection_by_area.png` | Share flagged per editing cell against its mean mask share, with the logistic fit per edit type; from 1.1.0 also the share flagged at τ_high without rotations (open dots) |
+| `step17_fpr_without_rotations.csv` | (1.1.0) One row per t = 0–64: FPR(t) without the rotation cells, per hash, with its 95% interval |
+| `step19_flag_rate_by_cell_without_rotations.csv` | (1.1.0) Per hash and cell: share flagged at τ_high without rotations, exact interval, whether the cell is a rotation; equal-weight rows per edit type and for the benign cells with and without rotations |
+| `step20_hash_summary_without_rotations.csv` | (1.1.0) Per hash: both τ_high; at τ_high without rotations, the FPR over all benign cells and without rotations and the detection, with 95% intervals |
+| `step20_paired_differences_without_rotations.csv` | (1.1.0) Detection differences at τ_high without rotations for the 6 pairs, 95% interval, bootstrap p, Holm |
+| `figures/step17_tau_high_with_without_rotations.png` | (1.1.0) Per hash, t = 0–16: FPR with and without the rotation cells, FNR, and both τ_high as reference lines |
 | `run_metadata.json` | Settings, definitions, versions, SHA-256 of inputs, of this script and of every output; the step-4 values recomputed and found equal |
 
 Generated data never enters this repository (`.gitignore`).
@@ -158,12 +170,13 @@ needs under 2 GB of memory (measured in the cloud on the 1 Dec 2026 data: 75 s).
 python -m unittest discover -s tests -v
 ```
 
-28 offline tests on synthetic data: no network, no images, no real data. `tests/make_sample.py` builds folders in
+34 offline tests on synthetic data (28 in 1.0.0): no network, no images, no real data. `tests/make_sample.py` builds folders in
 the layout of steps 3, 3b and 4. Its step-4 folder is computed with this script's own functions, so the tests
 check this script's logic; equality with the real step 4 (P1S4) is checked at run time (step 2 of "What it
 does"). Before release the script was run in the cloud on the 1 December 2026 full-run data with P1S4 2.0.1's
 output: every recomputed step-4 value was equal, and an independent check written with pandas and statsmodels
-found no mismatch in any table.
+found no mismatch in any table. Version 1.1.0 was run on the same data in the cloud on 4 December 2026: the eight
+1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently.
 
 ## Requirements
 
