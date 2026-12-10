@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Offline tests of step 5 (Analysis P2, hash comparison; protocol v4.3). SYNTHETIC data only: no network, no images.
+"""Offline tests of step 5 (Analysis P2, hash comparison; protocol v4.5). SYNTHETIC data only: no network, no images.
 
     python -m unittest discover -s tests -v
 """
@@ -27,10 +27,13 @@ import analysis_p2_hash_comparison as p5  # noqa: E402
 from make_sample import make_pinned_sample, make_sample, make_step4_sample  # noqa: E402
 
 N_HALF, MIN_CELL, RESAMPLES = 120, 80, 60
-TABLES = ("step17_error_rates_by_hash.csv", "step19_flag_rate_by_cell.csv", "step19_logistic_area.csv", "step19_edit_types_paired.csv",
-          "step20_hash_summary.csv", "step20_paired_differences.csv", "step20_cochran_q.csv", "step20_mcnemar.csv",
+TABLES = ("step17_error_rates_by_hash.csv", "step19_flag_rate_by_cell.csv", "step19_edit_types_paired.csv",
+          "step20_hash_summary.csv", "step20_paired_differences.csv", "step20_mcnemar.csv",
           "step17_fpr_without_rotations.csv", "step19_flag_rate_by_cell_without_rotations.csv",
-          "step20_hash_summary_without_rotations.csv", "step20_paired_differences_without_rotations.csv")
+          "step20_hash_summary_without_rotations.csv", "step20_paired_differences_without_rotations.csv",
+          "step17b_fnr_by_alpha.csv", "step17b_flag_rate_by_cell_alpha.csv", "step17b_paired_differences.csv",
+          "step17b_fnr_vs_alpha_curve.csv", "step17b_floor.csv")
+GRID = (0.01, 0.02, 0.05, 0.10, 0.20, 0.30, 0.40, 0.50)
 
 
 def run(root, out, *extra, step4="step4"):
@@ -54,7 +57,16 @@ class PureFunctions(unittest.TestCase):
         self.assertEqual(p5.BOOTSTRAP_LABEL, "phase1_bootstrap")
         self.assertEqual(p5.derive_seed(20261029, "phase1_bootstrap"), 6748762009675199344)   # step 4's seed
         self.assertEqual(len(p5.PAIRS), 6)
-        self.assertEqual(p5.DETECT_TARGET, 0.90)
+        self.assertEqual(p5.ALPHA_GRID, GRID)                 # fixed in advance by protocol v4.5
+        self.assertEqual(p5.CURVE_ALPHA_MAX, 0.95)
+        self.assertEqual(p5.SCRIPT_VERSION, "1.2.0")
+        self.assertFalse(any(hasattr(p5, n) for n in ("cochran_q", "logistic_fit", "area_at", "clustered_se")))
+
+    def test_tau_high_of_other_alphas(self):
+        fpr = np.array([0.40, 0.21, 0.10, 0.10, 0.04, 0.0])
+        self.assertEqual([p5.tau_high_of(fpr, a) for a in (0.5, 0.40, 0.2, 0.10, 0.05, 0.04, 0.0)], [0, 0, 2, 2, 4, 4, 5])      # 0.21 > 0.20: not yet
+        self.assertEqual(p5.tau_high_of(fpr, 0.21), 1)
+        self.assertEqual(p5.tau_high_of(fpr), 4)               # the protocol's alpha = 5%
 
     def test_holm_by_hand(self):
         adj = p5.holm([0.01, 0.04, 0.03, None, 0.20])
@@ -68,61 +80,6 @@ class PureFunctions(unittest.TestCase):
         self.assertEqual(p5.mcnemar_exact(0, 0), 1.0)
         self.assertAlmostEqual(p5.mcnemar_exact(1, 9), 2 * stats.binom.cdf(1, 10, 0.5))
         self.assertAlmostEqual(p5.mcnemar_exact(5, 5), 1.0)
-
-    def test_cochran_q_by_hand(self):
-        # 3 subjects x 4 hashes; Q = (k-1)(k sum C^2 - N^2) / (k N - sum R^2)
-        x = np.array([[1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 1, 0]])
-        col, row = x.sum(axis=0), x.sum(axis=1)
-        n = row.sum()
-        q = 3 * (4 * (col ** 2).sum() - n * n) / (4 * n - (row ** 2).sum())
-        got, df, p = p5.cochran_q(x)
-        self.assertAlmostEqual(got, q)
-        self.assertEqual(df, 3)
-        self.assertAlmostEqual(p, stats.chi2.sf(q, 3))
-        self.assertEqual(p5.cochran_q(np.ones((5, 4)))[0], None)          # no subject differs: undefined
-
-    def test_logistic_recovers_known_parameters(self):
-        rng = np.random.default_rng(3)
-        x = rng.uniform(-5, -1, 20000)
-        y = (rng.random(x.size) < p5.special_expit(4.0 + 1.5 * x)).astype(float)
-        b0, b1, ok = p5.logistic_fit(x, y)
-        self.assertTrue(ok)
-        self.assertAlmostEqual(b0, 4.0, delta=0.2)
-        self.assertAlmostEqual(b1, 1.5, delta=0.07)
-        w = rng.integers(0, 3, size=(5, x.size)).astype(float)
-        bb0, bb1, conv = p5.logistic_fit_batch(x, y, w)
-        for r in range(5):
-            s0, s1, _ = p5.logistic_fit(x, y, w[r])
-            self.assertTrue(conv[r])
-            self.assertAlmostEqual(bb0[r], s0, places=6)
-            self.assertAlmostEqual(bb1[r], s1, places=6)
-
-    def test_logistic_without_variation_is_undefined(self):
-        b0, b1, ok = p5.logistic_fit(np.arange(5.0), np.ones(5))
-        self.assertFalse(ok)
-        self.assertTrue(math.isnan(b1))
-
-    def test_clustered_se_with_one_observation_per_cluster_is_the_hc1_sandwich(self):
-        rng = np.random.default_rng(4)
-        x = rng.normal(size=400)
-        y = (rng.random(400) < p5.special_expit(0.3 + 0.8 * x)).astype(float)
-        b0, b1, _ = p5.logistic_fit(x, y)
-        se0, se1, g = p5.clustered_se(x, y, b0, b1, np.arange(400))
-        p = p5.special_expit(b0 + b1 * x)
-        xm = np.column_stack([np.ones(400), x])
-        bread = np.linalg.inv((xm * (p * (1 - p))[:, None]).T @ xm)
-        meat = (xm * ((y - p) ** 2)[:, None]).T @ xm
-        cov = (400 / 399) * (399 / 398) * bread @ meat @ bread
-        self.assertEqual(g, 400)
-        self.assertAlmostEqual(se1, math.sqrt(cov[1, 1]), places=10)
-        self.assertAlmostEqual(se0, math.sqrt(cov[0, 0]), places=10)
-
-    def test_area_at_90_percent(self):
-        b0, b1 = 2.0, 1.0
-        a = p5.area_at(b0, b1)
-        self.assertAlmostEqual(p5.special_expit(b0 + b1 * math.log(a)), 0.9)
-        self.assertIsNone(p5.area_at(1.0, 0.0))
-        self.assertIsNone(p5.area_at(1.0, -0.5))
 
     def test_bootstrap_p(self):
         self.assertAlmostEqual(p5.bootstrap_p(np.ones(99)), 2 / 100)        # no resample on the other side
@@ -155,13 +112,21 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(hashlib.sha256((self.out / name).read_bytes()).hexdigest(), sha)
         self.assertEqual(meta["settings"]["seed"], 20261029)
         self.assertIn("q4", meta["definitions"])
+        for gone in ("logistic_area", "cochran_q", "extrapolated_area"):
+            self.assertNotIn(gone, meta["definitions"])
+        self.assertEqual(meta["settings"]["alpha_grid"], list(GRID))
 
     def test_row_counts(self):
         self.assertEqual(len(rows(self.out / "step17_error_rates_by_hash.csv")), 65)
         self.assertEqual(len(rows(self.out / "step20_paired_differences.csv")), 2 * 6)
-        self.assertEqual(len(rows(self.out / "step20_cochran_q.csv")), 39)
         self.assertEqual(len(rows(self.out / "step20_mcnemar.csv")), 39 * 6)
-        self.assertEqual(len(rows(self.out / "step19_logistic_area.csv")), 4 * 3)
+        self.assertEqual(len(rows(self.out / "step17b_fnr_by_alpha.csv")), 2 * 8 * 4 * 4)
+        self.assertEqual(len(rows(self.out / "step17b_flag_rate_by_cell_alpha.csv")), 2 * 8 * 4 * 39)
+        self.assertEqual(len(rows(self.out / "step17b_paired_differences.csv")), 2 * 8 * 4 * 6)
+        self.assertEqual(len(rows(self.out / "step17b_fnr_vs_alpha_curve.csv")), 2 * 4 * 951)
+        self.assertEqual(len(rows(self.out / "step17b_floor.csv")), 4 * 4)
+        self.assertFalse((self.out / "step19_logistic_area.csv").exists())
+        self.assertFalse((self.out / "step20_cochran_q.csv").exists())
 
     def test_step17_table_is_step13_side_by_side(self):
         table = rows(self.out / "step17_error_rates_by_hash.csv")
@@ -302,6 +267,142 @@ class EndToEnd(unittest.TestCase):
             self.assertGreaterEqual(float(r["p_holm"]), float(r["p_bootstrap"]))
             self.assertLessEqual(float(r["ci_low"]), float(r["difference"]) + 1e-9)
 
+    # ---- 1.2.0: step 17b, FNR against the false-alarm budget (alpha grid fixed in advance)
+    def _direct(self, h, view, alpha):
+        """tau(alpha) and the per-cell shares from a direct count of step 3's distances.csv."""
+        by_cell = self._by_cell(h)
+        keep = [c for (s, c) in by_cell if s == "benign" and (view == "all_benign" or c not in p5.ROTATION_CELLS)]
+        fpr = [np.mean([np.mean([d > t for d in by_cell[("benign", c)]]) for c in keep]) for t in range(65)]
+        tau = next(t for t in range(65) if fpr[t] <= alpha + 1e-12)
+        return by_cell, fpr, tau
+
+    def _fnr_direct(self, by_cell, tau, scope):
+        cs = [(s, c) for (s, c) in by_cell if s == "altering" and (scope == "all_edits" or c.startswith(scope + "_"))]
+        return float(np.mean([np.mean([d <= tau for d in by_cell[k]]) for k in cs]))
+
+    def test_alpha_table_matches_a_direct_count(self):
+        table = rows(self.out / "step17b_fnr_by_alpha.csv")
+        self.assertEqual({float(r["alpha"]) for r in table}, set(GRID))
+        self.assertEqual({r["view"] for r in table}, {"all_benign", "without_rotations"})
+        seen = 0
+        for r in table:
+            if r["hash"] not in ("phash", "dhash") or float(r["alpha"]) not in (0.01, 0.05, 0.30):
+                continue
+            by_cell, fpr, tau = self._direct(r["hash"], r["view"], float(r["alpha"]))
+            self.assertEqual(int(r["tau"]), tau)
+            self.assertAlmostEqual(float(r["FNR"]), self._fnr_direct(by_cell, tau, r["scope"]), places=8)
+            self.assertAlmostEqual(float(r["detection"]), 1 - float(r["FNR"]), places=8)
+            key = "FPR_all_benign" if r["view"] == "all_benign" else "FPR_without_rotations"
+            self.assertAlmostEqual(float(r[key]), fpr[tau], places=8)
+            self.assertLessEqual(float(r[key]), float(r["alpha"]) + 1e-12)
+            self.assertLessEqual(float(r["FNR_ci_low"]), float(r["FNR"]) + 1e-9)
+            self.assertGreaterEqual(float(r["FNR_ci_high"]), float(r["FNR"]) - 1e-9)
+            self.assertEqual(int(r["editing_cells_in_scope"]), 15 if r["scope"] == "all_edits" else 5)
+            seen += 1
+        self.assertEqual(seen, 2 * 2 * 3 * 4)
+
+    def test_alpha_5_percent_is_the_protocols_reference(self):
+        summ = {r["hash"]: r for r in rows(self.out / "step20_hash_summary.csv")}
+        nr = {r["hash"]: r for r in rows(self.out / "step20_hash_summary_without_rotations.csv")}
+        for r in rows(self.out / "step17b_fnr_by_alpha.csv"):
+            if float(r["alpha"]) != 0.05 or r["scope"] != "all_edits":
+                continue
+            if r["view"] == "all_benign":
+                self.assertEqual(int(r["tau"]), int(summ[r["hash"]]["tau_high"]))
+                self.assertAlmostEqual(float(r["detection"]), float(summ[r["hash"]]["detection_at_tau_high"]), places=8)
+            else:
+                self.assertEqual(int(r["tau"]), int(nr[r["hash"]]["tau_high_without_rotations"]))
+                self.assertAlmostEqual(float(r["detection"]),
+                                       float(nr[r["hash"]]["detection_at_tau_high_without_rotations"]), places=8)
+
+    def test_tau_and_fnr_never_rise_with_alpha(self):
+        table = rows(self.out / "step17b_fnr_by_alpha.csv")
+        for v in ("all_benign", "without_rotations"):
+            for h in p5.HASHES:
+                for k in p5.SCOPES:
+                    rs = sorted((float(r["alpha"]), int(r["tau"]), float(r["FNR"])) for r in table
+                                if (r["view"], r["hash"], r["scope"]) == (v, h, k))
+                    self.assertEqual(len(rs), 8)
+                    for (_, t0, f0), (_, t1, f1) in zip(rs, rs[1:]):
+                        self.assertLessEqual(t1, t0)
+                        self.assertLessEqual(f1, f0 + 1e-12)
+
+    def test_without_rotations_never_has_a_higher_tau_than_the_protocols_here(self):
+        table = rows(self.out / "step17b_fnr_by_alpha.csv")
+        for h in p5.HASHES:
+            for a in GRID:
+                t = {r["view"]: int(r["tau"]) for r in table
+                     if r["hash"] == h and r["scope"] == "all_edits" and float(r["alpha"]) == a}
+                self.assertLessEqual(t["without_rotations"], t["all_benign"])
+
+    def test_floor_is_fnr_at_zero_and_tau_reaches_zero_exactly_from_fpr_at_zero(self):
+        floor = {(r["hash"], r["scope"]): r for r in rows(self.out / "step17b_floor.csv")}
+        curve = rows(self.out / "step17b_fnr_vs_alpha_curve.csv")
+        for h in p5.HASHES:
+            by_cell = self._by_cell(h)
+            for k in p5.SCOPES:
+                self.assertAlmostEqual(float(floor[(h, k)]["FNR_at_0"]), self._fnr_direct(by_cell, 0, k), places=8)
+            for v, col in (("all_benign", "FPR_at_0_all_benign"), ("without_rotations", "FPR_at_0_without_rotations")):
+                f0 = float(floor[(h, "all_edits")][col])
+                _, fpr, _ = self._direct(h, v, 0.05)
+                self.assertAlmostEqual(f0, fpr[0], places=8)
+                for r in curve:
+                    if (r["hash"], r["view"]) != (h, v):
+                        continue
+                    a = float(r["alpha"])
+                    if a >= f0 + 1e-9:
+                        self.assertEqual(int(r["tau"]), 0)
+                    elif a <= f0 - 1e-9:
+                        self.assertGreater(int(r["tau"]), 0)
+
+    def test_curve_table_agrees_with_the_grid_table(self):
+        grid = {(r["view"], r["hash"], r["scope"], float(r["alpha"])): r for r in rows(self.out / "step17b_fnr_by_alpha.csv")}
+        n = 0
+        for r in rows(self.out / "step17b_fnr_vs_alpha_curve.csv"):
+            a = float(r["alpha"])
+            if a not in GRID:
+                continue
+            for k in p5.SCOPES:
+                g = grid[(r["view"], r["hash"], k, a)]
+                self.assertEqual(int(r["tau"]), int(g["tau"]))
+                for suffix in ("", "_ci_low", "_ci_high"):
+                    self.assertAlmostEqual(float(r[f"FNR_{k}{suffix}"]), float(g["FNR" + suffix]), places=8)
+            n += 1
+        self.assertEqual(n, 2 * 4 * 8)
+
+    def test_alpha_cell_flag_rates_use_that_threshold(self):
+        for r in rows(self.out / "step17b_flag_rate_by_cell_alpha.csv"):
+            if r["hash"] != "whash" or r["cell"] not in ("rotate_5", "jpeg_q50", "splice_a10", "removal_a5") \
+                    or float(r["alpha"]) not in (0.02, 0.20):
+                continue
+            by_cell, _, tau = self._direct("whash", r["view"], float(r["alpha"]))
+            self.assertEqual(int(r["tau"]), tau)
+            self.assertEqual(int(r["flagged"]), sum(d > tau for d in by_cell[(r["stratum"], r["cell"])]))
+            self.assertEqual(r["rotation_cell"], "yes" if r["cell"] == "rotate_5" else "no")
+
+    def test_alpha_paired_differences(self):
+        point = {(r["view"], r["hash"], r["scope"], float(r["alpha"])): float(r["detection"])
+                 for r in rows(self.out / "step17b_fnr_by_alpha.csv")}
+        table = rows(self.out / "step17b_paired_differences.csv")
+        for r in table:
+            exp = (point[(r["view"], r["hash_a"], r["scope"], float(r["alpha"]))]
+                   - point[(r["view"], r["hash_b"], r["scope"], float(r["alpha"]))])
+            self.assertAlmostEqual(float(r["difference"]), exp, places=8)
+            self.assertGreaterEqual(float(r["p_holm"]), float(r["p_bootstrap"]))
+            self.assertLessEqual(float(r["ci_low"]), float(r["ci_high"]))
+        fam = {}
+        for r in table:
+            fam.setdefault((r["view"], r["alpha"], r["scope"]), []).append(r)
+        self.assertEqual(len(fam), 2 * 8 * 4)
+        self.assertTrue(all(len(v) == 6 for v in fam.values()))      # Holm over the 6 pairs, per family
+
+    def test_per_type_rates_average_to_the_all_edits_rate(self):
+        grid = {(r["view"], r["hash"], r["scope"], float(r["alpha"])): float(r["FNR"])
+                for r in rows(self.out / "step17b_fnr_by_alpha.csv")}
+        for (v, h, k, a), f in grid.items():
+            if k == "all_edits":      # 5 + 5 + 5 cells, equal weight: the mean of the three type means
+                self.assertAlmostEqual(f, np.mean([grid[(v, h, t, a)] for t in p5.EDIT_TYPES]), places=8)
+
     def test_runs_are_deterministic(self):
         out2 = self.tmp / "out2"
         run(self.root, out2, "--no-figures")
@@ -314,9 +415,12 @@ class EndToEnd(unittest.TestCase):
         figs = sorted(p.name for p in (out3 / "figures").glob("*.png"))
         self.assertEqual(figs, sorted(["step17_error_rates_vs_t.png", "step17_fnr_vs_fpr.png",
                                        "step17_tau_high_with_without_rotations.png"]
+                                      + [f"step17b_fnr_vs_alpha_{k}.png" for k in p5.SCOPES]
                                       + [f"step19_{h}_detection_by_area.png" for h in p5.HASHES]))
+        es = sorted(p.name for p in (out3 / "figures" / "es").glob("*.png"))
+        self.assertEqual(es, sorted(f"step17b_fnr_vs_alpha_{k}.png" for k in p5.SCOPES))
         meta = json.loads((out3 / "run_metadata.json").read_text())
-        self.assertEqual(len(meta["outputs_sha256"]), len(TABLES) + 7)
+        self.assertEqual(len(meta["outputs_sha256"]), len(TABLES) + 7 + 4 + 4)
 
 
 class Refusals(unittest.TestCase):

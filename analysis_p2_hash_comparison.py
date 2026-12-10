@@ -1,11 +1,13 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Step 5 of the Distance-vs-Accuracy experiment: Analysis P2, hash comparison, on all originals (protocol v4.3).
+"""Step 5 of the Distance-vs-Accuracy experiment: Analysis P2, hash comparison, on all originals (protocol v4.5).
 
-Protocol steps covered (protocol v4.3, section 7): 17 (error rates against t for the four hashes together: FPR(t)
-and FNR(t), t = 0-64, as one table, one figure of the curves and one figure of FNR against FPR), 19 (break down by
-edit type and mask area, by benign cell), 20 (compare the hashes, paired). Step 18 and the two-threshold sweep were
-dropped in v4.2 (3 Dec 2026). The image-characteristics part of step 19 (Q4) is NOT in this version: its inputs will
+Protocol steps covered (protocol v4.5, section 7): 17 (error rates against t for the four hashes together: FPR(t)
+and FNR(t), t = 0-64, as one table, one figure of the curves and one figure of FNR against FPR), 17b (FNR against
+the false-alarm budget alpha, per edit type, alpha fixed in advance at 1, 2, 5, 10, 20, 30, 40 and 50%), 19 (break
+down by edit type and mask area, by benign cell), 20 (compare the hashes, paired). Step 18 and the two-threshold
+sweep were dropped in v4.2 (3 Dec 2026). Cochran's Q and the logistic fit were dropped in v4.4 (8 Dec 2026) and are
+no longer computed (1.2.0). The image-characteristics part of step 19 (Q4) is NOT in this version: its inputs will
 come from a separate step that does not exist yet.
 
 Every original is used: the calibration/test labels of step 2 are read and recorded, but play no part in any result.
@@ -24,19 +26,17 @@ have used this step-3 run, and step 4 this step-3b run. tau_high, the pooled AUC
 bootstrap intervals and the ceiling are recomputed here and must equal step 4's; the run stops on any mismatch.
 
 Writes to OUT (a new folder; the run refuses to write into a folder that already holds results).
-1.1.0 adds the four "without_rotations" tables and one figure; the 1.0.0 tables are unchanged:
+1.2.0 (protocol v4.5) drops step19_logistic_area.csv and step20_cochran_q.csv, and adds the step-17b tables and
+figures listed below; every other table is unchanged from 1.1.0. 1.1.0 added the four "without_rotations" tables:
     step17_error_rates_by_hash.csv   one row per t = 0..64: FPR(t) and FNR(t) of pHash, aHash, wHash and dHash side
                                      by side, each with its 95% bootstrap interval (equal weight per cell)
     step19_flag_rate_by_cell.csv     per hash and cell: share flagged at tau_high (benign: false positives;
                                      editing: detection), exact intervals; equal-weight rows per edit type
-    step19_logistic_area.csv         per hash and edit type: logistic fit of detection on ln(mask share), clustered
-                                     standard errors, the mask share detected 90% of the time, bootstrap interval
     step19_edit_types_paired.csv     per hash and area: detection of the three edit types on the originals that
                                      have all three copies (paired subsets)
     step20_hash_summary.csv          per hash: tau_high, FPR and detection at tau_high, pooled AUC, intervals
     step20_paired_differences.csv    per pair of hashes: difference in detection and in AUC, paired bootstrap,
                                      Holm over the 6 pairs
-    step20_cochran_q.csv             per cell: Cochran's Q across the four hashes (flag at each hash's tau_high)
     step20_mcnemar.csv               per cell and pair of hashes: exact McNemar test, Holm over the 6 pairs
     figures/step17_error_rates_vs_t.png   FPR(t) and FNR(t) of the four hashes, t = 0-64 and a zoom on 0-16, with
                                      each hash's tau_high and the axis ceiling of Analysis P1
@@ -49,7 +49,20 @@ Writes to OUT (a new folder; the run refuses to write into a folder that already
     step20_paired_differences_without_rotations.csv  detection differences at tau_high without rotations, Holm (1.1.0)
     figures/step17_tau_high_with_without_rotations.png   per hash: FPR with and without rotations, FNR, and both
                                      tau_high as reference lines (1.1.0)
-    figures/step19_<hash>_detection_by_area.png   detection against mask share, with the logistic fits
+    figures/step19_<hash>_detection_by_area.png   share flagged per editing cell against its mean mask share (no fit)
+    step17b_fnr_by_alpha.csv         per view (all 24 benign cells / without rotations), alpha of the fixed grid, hash and
+                                     scope (all edits, splice, removal, copy-move): tau(alpha), realised FPR, FNR and
+                                     detection, each with its 95% bootstrap interval (1.2.0)
+    step17b_flag_rate_by_cell_alpha.csv   per view, alpha, hash and cell (benign and editing): share flagged at
+                                     tau(alpha), exact intervals (1.2.0)
+    step17b_paired_differences.csv   per view, alpha and scope: paired differences in detection between the hashes,
+                                     bootstrap interval, p, Holm over the 6 pairs (1.2.0)
+    step17b_fnr_vs_alpha_curve.csv   alpha = 0 to 95% in steps of 0.1%: tau(alpha) and FNR per scope with its interval,
+                                     per view and hash; the data of the figures (1.2.0)
+    step17b_floor.csv                per hash and scope: FNR(0), the floor no threshold can go below, and the FPR(0)
+                                     at which tau(alpha) reaches 0 (1.2.0)
+    figures/step17b_fnr_vs_alpha_<scope>.png and figures/es/...   FNR against alpha, four hashes, two views; English
+                                     and Spanish (1.2.0)
     run_metadata.json                settings, definitions, versions, SHA-256 of inputs, of this script, of outputs
 
     python3 analysis_p2_hash_comparison.py --in ~/DVA_hashes --pinned ~/DVA_pinned --analysis ~/DVA_analysis_p1 \
@@ -71,7 +84,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-SCRIPT_VERSION = "1.1.0"   # 1.1.0 (4 Dec 2026): tau_high without the rotation cells added; 1.0.0 tables unchanged
+SCRIPT_VERSION = "1.2.0"   # 1.2.0 (protocol v4.5): step 17b added; Cochran's Q and the logistic fit no longer computed;
+                           # 1.1.0 (4 Dec 2026): tau_high without the rotation cells added; 1.0.0 tables unchanged
 
 # ---------------------------------------------------------------- protocol values (section 7)
 ALPHA = 0.05                 # reference false positive rate, for tau_high
@@ -87,8 +101,12 @@ BOOTSTRAP_LABEL = "phase1_bootstrap"     # the same resamples as step 4, so inte
 CI_LEVEL = 0.95
 FAMILY_LEVEL = 0.05          # Holm family level
 EPS = 1e-12
-DETECT_TARGET = 0.90         # step 19: the mask share detected this often
+REFERENCE_DETECTION = 0.90   # step 19 figures: a reference line at 90% detection (descriptive; no fit uses it)
+ALPHA_GRID = (0.01, 0.02, 0.05, 0.10, 0.20, 0.30, 0.40, 0.50)   # step 17b: fixed in advance (protocol v4.5)
+CURVE_ALPHA_MAX = 0.95       # step 17b curves: alpha = 0 to 95% in steps of 0.1% (descriptive; the tables use the grid)
 EDIT_TYPES = ("splice", "removal", "copymove")
+SCOPES = ("all_edits",) + EDIT_TYPES
+VIEWS = ("all_benign", "without_rotations")
 AREAS = (1, 2, 5, 10, 20)
 ROTATION_CELLS = ("rotate_1", "rotate_2", "rotate_5")   # benign cells left out of the second tau_high
 
@@ -122,11 +140,6 @@ DEFINITIONS = {
                          "for an editing cell; exact Clopper-Pearson interval, two-sided",
     "edit_type_rate": "equal-weight mean of the detection shares of the type's included cells (unpaired; "
                       "descriptive)",
-    "logistic_area": "per edit type, every usable copy one observation: P(flagged) = 1/(1+exp(-(b0 + b1 ln m))), "
-                     "m = the copy's mask share (step 3's distances.csv, the area the analysis uses); maximum "
-                     "likelihood; standard errors clustered by original (CR1: G/(G-1) (N-1)/(N-k)); Wald z and "
-                     "two-sided p for b1; area_90 = exp((logit(0.9) - b0)/b1), defined only if b1 > 0; its 95% "
-                     "interval from the same bootstrap; flagged when it lies outside the observed mask shares",
     "edit_types_paired": "for each target area: the originals with a usable copy of all three edit types at that area; "
                          "detection share of each type on that subset; descriptive only below the minimum",
     "detection_rate": "1 - FNR(tau_high): equal-weight mean over included editing cells of the share flagged",
@@ -135,14 +148,29 @@ DEFINITIONS = {
     "paired_difference": "hash A minus hash B on the same resamples (paired); bootstrap p-value, two-sided, "
                          "p = min(1, 2 (min(#{diff <= 0}, #{diff >= 0}) + 1) / (resamples + 1)); Holm over the 6 "
                          "pairs, separately for detection and for AUC",
-    "cochran_q": "per cell, the originals with a usable copy; outcome flagged at each hash's tau_high; Q with k - 1 = "
-                 "3 degrees of freedom; undefined when no original differs across hashes; Holm over the included "
-                 "cells (an addition, reported next to the raw p)",
     "mcnemar": "per cell and pair of hashes: b = flagged by A only, c = flagged by B only; exact two-sided binomial "
                "p = min(1, 2 P(X <= min(b, c))), X ~ Bin(b + c, 1/2); p = 1 when b + c = 0; Holm over the 6 pairs "
                "within the cell",
     "ceiling_lines": "the theoretical 32 bits and the range of the mean unrelated-pair distances of step 11a over the "
                      "four hashes, drawn on the t axis of the error-rate figure (protocol v4.1)",
+    "alpha_study": "step 17b (protocol v4.5, Mr. D, 10 Dec 2026): for each alpha of the grid fixed in advance (1, 2, 5, "
+                   "10, 20, 30, 40 and 50%), tau(alpha) = smallest t with FPR(t) <= alpha (ties to the smallest t, "
+                   "tolerance 1e-12), the rule of tau_high at another alpha, in two views: the FPR over all 24 benign "
+                   "cells (the protocol's) and over the 21 cells without rotate_1, rotate_2 and rotate_5. FNR(t) is "
+                   "the same in both views. At alpha = 5% the two views equal step 20's tau_high and "
+                   "tau_high_without_rotations and every number at them; the run stops if not. tau(alpha) is held "
+                   "fixed in the bootstrap, as tau_high is in step 20, so the intervals show only the sampling "
+                   "variation of the rates at that threshold. The curves of the figures run alpha = 0 to 95% in "
+                   "steps of 0.1% and are descriptive; the tables and tests use the grid only",
+    "scopes": "all_edits = equal-weight mean over the 15 editing cells (as FNR(t) of step 13); splice, removal, "
+              "copymove = equal-weight mean over the 5 cells of that type (1, 2, 5, 10, 20% of the image), unpaired and "
+              "descriptive: removal and copy-move exist for a non-random part of the originals (protocol section 7)",
+    "floor": "FNR(0): the share of edits whose hash does not change at all; no threshold can catch them. FPR(0): the "
+             "false-alarm rate at t = 0; for every alpha >= FPR(0), tau(alpha) = 0 and the FNR stops falling",
+    "alpha_paired_differences": "hash A minus hash B in detection (1 - FNR) at the same alpha and scope, on step 4's "
+                                "resamples; bootstrap p as step 20; Holm over the 6 pairs within each (view, alpha, "
+                                "scope). The 8 values of alpha and 4 scopes are read side by side, not as one family; "
+                                "alpha = 5% is the protocol's reference",
     "q4": "not in this version: the image characteristics come from a separate step (Mr. D, 3 Dec 2026)",
     "without_rotations": "a second reference threshold, reported next to the protocol's (Mr. D, 4 Dec 2026): "
                          "FPR_without_rotations(t) = equal-weight mean over the included benign cells other than "
@@ -152,12 +180,23 @@ DEFINITIONS = {
                          "benign cells (rotations included), the FPR without rotations, detection = 1 - FNR, the share "
                          "flagged per cell (rotation cells included, to show what happens to rotated copies) and the "
                          "paired differences in detection (same bootstrap, Holm over the 6 pairs). The protocol's "
-                         "tau_high and every result at it are unchanged. Cochran's Q, McNemar and the logistic fit are "
-                         "computed at the protocol's tau_high only",
-    "extrapolated_area": "area_90 is reported as a number only when it lies within the observed mask shares of that "
-                         "edit type; otherwise (outside_observed = yes) the report states 'not reached within the "
-                         "tested range' with the largest observed share (protocol v4.3; the table keeps the fitted value "
-                         "and the flag)",
+                         "tau_high and every result at it are unchanged. McNemar is computed at the protocol's "
+                         "tau_high only",
+}
+
+ALPHA_LABELS = {
+    "en": dict(y="Edits missed (FNR)", x="False-alarm budget α: largest FPR allowed",
+               all_benign="FPR over all 24 benign cells (protocol)", without_rotations="FPR over the 21 cells without rotations",
+               leg="missed at α = 5 %",
+               note="Bands: 95% bootstrap (threshold held fixed). Dots: the fixed grid of α. ▲: from this α on, τ = 0 and the FNR cannot fall.",
+               all_edits="All edits (15 cells)", splice="Splice (insertion), 5 sizes", removal="Removal, 5 sizes",
+               copymove="Copy-move, 5 sizes"),
+    "es": dict(y="Ediciones no detectadas (FNR)", x="Presupuesto de falsas alarmas α: FPR máxima permitida",
+               all_benign="FPR sobre las 24 celdas benignas (protocolo)", without_rotations="FPR sobre las 21 celdas sin rotaciones",
+               leg="no detectadas con α = 5 %",
+               note="Bandas: bootstrap del 95% (umbral fijo). Puntos: la rejilla fija de α. ▲: desde este α, τ = 0 y la FNR ya no puede bajar.",
+               all_edits="Todas las ediciones (15 celdas)", splice="Inserción (splice), 5 tamaños",
+               removal="Eliminación (removal), 5 tamaños", copymove="Copiar y mover (copy-move), 5 tamaños"),
 }
 
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#dddcd6"
@@ -516,108 +555,6 @@ def mcnemar_exact(b, c):
     return float(min(1.0, 2.0 * stats.binom.cdf(min(b, c), n, 0.5)))
 
 
-def cochran_q(x):
-    """Cochran's Q for a binary matrix [subjects, treatments]. Returns (Q, df, p); Q and p None when undefined."""
-    x = np.asarray(x, dtype=np.int64)
-    k = x.shape[1]
-    col, row = x.sum(axis=0), x.sum(axis=1)
-    n = int(row.sum())
-    den = k * n - int((row ** 2).sum())
-    if den == 0:
-        return None, k - 1, None
-    q = (k - 1) * (k * int((col ** 2).sum()) - n * n) / den
-    return float(q), k - 1, float(stats.chi2.sf(q, k - 1))
-
-
-def logistic_fit(x, y, w=None, iters=50, tol=1e-10):
-    """Weighted maximum-likelihood logistic regression of y (0/1) on [1, x] by Newton-Raphson.
-
-    Returns (b0, b1, converged). Returns (nan, nan, False) when the outcome does not vary in the data used."""
-    x, y = np.asarray(x, float), np.asarray(y, float)
-    w = np.ones_like(x) if w is None else np.asarray(w, float)
-    sw = w.sum()
-    if sw <= 0:
-        return math.nan, math.nan, False
-    ybar = float((w * y).sum() / sw)
-    if ybar <= 0.0 or ybar >= 1.0:
-        return math.nan, math.nan, False
-    b = np.array([math.log(ybar / (1 - ybar)), 0.0])
-    for _ in range(iters):
-        eta = b[0] + b[1] * x
-        p = special_expit(eta)
-        g = np.array([(w * (y - p)).sum(), (w * (y - p) * x).sum()])
-        v = w * p * (1 - p)
-        hmat = np.array([[v.sum(), (v * x).sum()], [(v * x).sum(), (v * x * x).sum()]])
-        try:
-            step = np.linalg.solve(hmat, g)
-        except np.linalg.LinAlgError:
-            return math.nan, math.nan, False
-        b = b + step
-        if np.abs(step).max() < tol:
-            return float(b[0]), float(b[1]), True
-    return float(b[0]), float(b[1]), False
-
-
-def logistic_fit_batch(x, y, w, iters=60, tol=1e-9):
-    """The same fit for many weight vectors at once: w is [R, n]. Returns b0[R], b1[R], converged[R]."""
-    x, y = np.asarray(x, float), np.asarray(y, float)
-    w = np.asarray(w, float)
-    r = w.shape[0]
-    sw = w.sum(axis=1)
-    ybar = (w * y).sum(axis=1) / np.where(sw > 0, sw, 1.0)
-    ok = (sw > 0) & (ybar > 0) & (ybar < 1)
-    yb = np.clip(ybar, 1e-6, 1 - 1e-6)
-    b0, b1 = np.log(yb / (1 - yb)), np.zeros(r)
-    conv = np.zeros(r, bool)
-    for _ in range(iters):
-        p = special_expit(b0[:, None] + b1[:, None] * x)
-        res = w * (y - p)
-        g0, g1 = res.sum(axis=1), (res * x).sum(axis=1)
-        v = w * p * (1 - p)
-        h00, h01, h11 = v.sum(axis=1), (v * x).sum(axis=1), (v * x * x).sum(axis=1)
-        det = h00 * h11 - h01 * h01
-        good = ok & (np.abs(det) > 1e-300) & ~conv
-        safe = np.where(good, det, 1.0)
-        s0 = np.where(good, (h11 * g0 - h01 * g1) / safe, 0.0)
-        s1 = np.where(good, (h00 * g1 - h01 * g0) / safe, 0.0)
-        b0, b1 = b0 + s0, b1 + s1
-        conv |= good & (np.maximum(np.abs(s0), np.abs(s1)) < tol)
-        if (conv | ~ok).all():
-            break
-    b0 = np.where(ok, b0, np.nan)
-    b1 = np.where(ok, b1, np.nan)
-    return b0, b1, conv & ok
-
-
-def special_expit(z):
-    return 0.5 * (1.0 + np.tanh(0.5 * np.asarray(z, float)))
-
-
-def clustered_se(x, y, b0, b1, cluster):
-    """CR1 cluster-robust standard errors of (b0, b1) for an unweighted logistic fit. Returns (se0, se1, G)."""
-    x, y = np.asarray(x, float), np.asarray(y, float)
-    p = special_expit(b0 + b1 * x)
-    xm = np.column_stack([np.ones_like(x), x])
-    v = p * (1 - p)
-    bread = np.linalg.inv((xm * v[:, None]).T @ xm)
-    score = xm * (y - p)[:, None]
-    groups, inv = np.unique(np.asarray(cluster), return_inverse=True)
-    sums = np.zeros((groups.size, 2))
-    np.add.at(sums, inv, score)
-    meat = sums.T @ sums
-    n, k, g = x.size, 2, groups.size
-    factor = (g / (g - 1)) * ((n - 1) / (n - k)) if g > 1 and n > k else math.nan
-    cov = factor * bread @ meat @ bread
-    return float(math.sqrt(cov[0, 0])), float(math.sqrt(cov[1, 1])), int(g)
-
-
-def area_at(b0, b1, target=DETECT_TARGET):
-    """Mask share flagged with probability target under the fit; None unless b1 > 0."""
-    if b1 is None or not np.isfinite(b1) or b1 <= 0 or not np.isfinite(b0):
-        return None
-    return float(math.exp((math.log(target / (1 - target)) - b0) / b1))
-
-
 def resample_counts(seed, n_resamples, n):
     """How many times each of the n originals is drawn in each resample: array[resample, original] (as step 4)."""
     idx = np.random.default_rng(seed).integers(0, n, size=(n_resamples, n))
@@ -627,17 +564,20 @@ def resample_counts(seed, n_resamples, n):
     return out
 
 
-def bootstrap_curves(dist, weights, benign, altering, batch=250):
+def bootstrap_curves(dist, weights, benign, altering, batch=250, type_cols=None):
     """FPR, FNR [resample, t] and pooled AUC [resample], recomputed on every resample, for one hash.
 
     The arithmetic is step 4's (same one-hot matrix product, same order of operations), so with the same resamples
-    the intervals equal step 4's."""
+    the intervals equal step 4's. type_cols (1.2.0): {scope: editing-cell columns}; adds out["FNR_<scope>"], the FNR(t)
+    of those cells (equal weight), on the same resamples. FPR, FNR and AUC are computed exactly as before."""
     n_orig, n_cells = dist.shape
     onehot = np.zeros((n_orig, n_cells * (N_BITS + 1)), dtype=np.float32)
     rows, cols = np.nonzero(dist >= 0)
     onehot[rows, cols * (N_BITS + 1) + dist[rows, cols]] = 1.0
     n_res = weights.shape[0]
     out = dict(FPR=np.zeros((n_res, N_BITS + 1)), FNR=np.zeros((n_res, N_BITS + 1)), auc_pooled=np.zeros(n_res))
+    for k in (type_cols or {}):
+        out[f"FNR_{k}"] = np.zeros((n_res, N_BITS + 1))
     for s in range(0, n_res, batch):
         sl = slice(s, s + batch)
         w = weights[sl]
@@ -649,6 +589,9 @@ def bootstrap_curves(dist, weights, benign, altering, batch=250):
         f = ((1.0 - cum[:, benign]) * vb[:, :, None]).sum(axis=1) / np.maximum(vb.sum(axis=1), 1)[:, None]
         g = (cum[:, altering] * va[:, :, None]).sum(axis=1) / np.maximum(va.sum(axis=1), 1)[:, None]
         out["FPR"][sl], out["FNR"][sl] = f, g
+        for k, cols_k in (type_cols or {}).items():
+            vk = valid[:, cols_k]
+            out[f"FNR_{k}"][sl] = (cum[:, cols_k] * vk[:, :, None]).sum(axis=1) / np.maximum(vk.sum(axis=1), 1)[:, None]
         b = hist[:, benign].sum(axis=1)
         below = np.concatenate([np.zeros((b.shape[0], 1)), np.cumsum(b, axis=1)[:, :-1]], axis=1) + 0.5 * b
         e = hist[:, altering]
@@ -664,8 +607,9 @@ def interval(values, axis=0):
 
 
 # ---------------------------------------------------------------- figures
-def make_figures(out_dir, rates, taus, ceiling, logistic_plot, n_originals, nr=None):
-    """Step 17: the four-hash error-rate figure and FNR against FPR. Step 19: per hash, detection against mask share.
+def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None, alpha_plot=None, curve_alphas=None):
+    """Step 17: the four-hash error-rate figure and FNR against FPR. Step 17b: FNR against alpha. Step 19: per hash,
+    detection against mask share.
 
     nr (1.1.0): tau_high without the rotation cells, drawn next to the protocol's tau_high as a second reference."""
     import matplotlib
@@ -817,15 +761,12 @@ def make_figures(out_dir, rates, taus, ceiling, logistic_plot, n_originals, nr=N
         plt.close(fig)
         written.append("figures/step17_tau_high_with_without_rotations.png")
 
-    for h, per_type in logistic_plot.items():
+    for h, per_type in area_plot.items():
         fig, ax = plt.subplots(figsize=(8, 4.6))
-        for t, d in per_type.items():
-            c = TYPE_COLOURS[t]
-            ax.scatter(d["cell_mask"], d["cell_rate"], color=c, s=28, zorder=3, label=f"{t}: cell share flagged")
-            if d["b1"] is not None and np.isfinite(d["b1"]):
-                xs = np.geomspace(0.005, 0.35, 200)
-                ax.plot(xs, special_expit(d["b0"] + d["b1"] * np.log(xs)), color=c, linewidth=1.8,
-                        label=f"{t}: logistic fit")
+        for et, d in per_type.items():
+            c = TYPE_COLOURS[et]
+            ax.plot(d["cell_mask"], d["cell_rate"], color=c, lw=1.4, marker="o", ms=5, zorder=3,
+                    label=f"{et}: cell share flagged at τ_high ({taus[h]})")
         if nr is not None:
             for et in per_type:
                 cs = [c for c in nr["cells"] if nr["stratum"][c] == "altering" and cell_type(c)[0] == et]
@@ -833,17 +774,58 @@ def make_figures(out_dir, rates, taus, ceiling, logistic_plot, n_originals, nr=N
                 ys = [nr["cell_rate"][h][c] for c in cs]
                 ax.plot(xs, ys, color=TYPE_COLOURS[et], lw=1, ls=(0, (1, 2)), marker="o", mfc=SURFACE, ms=6, mew=1.5,
                         label=f"{et}: at τ_high without rotations ({nr['tau'][h]})")
-        ax.axhline(DETECT_TARGET, color=INK2, linewidth=1, linestyle="--", label=f"{DETECT_TARGET:.0%} detection")
+        ax.axhline(REFERENCE_DETECTION, color=INK2, linewidth=1, linestyle="--",
+                   label=f"{REFERENCE_DETECTION:.0%} detection (reference line)")
         ax.set_xscale("log")
         ax.set_ylim(0, 1.02)
         ax.set_xlabel("Mask share of the edit (log scale)")
         ax.set_ylabel("Share of edited copies flagged at $\\tau_{high}$")
-        ax.set_title(f"{h}: detection against edit size (flag if d > $\\tau_{{high}}$ = {taus[h]})"
+        ax.set_title(f"{h}: detection against edit size (flag if d > $\\tau_{{high}}$ = {taus[h]}); one point per cell"
                      + (f"; open dots: τ_high without rotations = {nr['tau'][h]}" if nr is not None else ""),
                      loc="left", fontsize=10)
         ax.grid(True, color=GRID, linewidth=0.6)
         ax.legend(loc="lower right", fontsize=7.5)
         save(fig, f"step19_{h}_detection_by_area.png")
+
+    if alpha_plot is not None:
+        for lang in ("en", "es"):
+            L = ALPHA_LABELS[lang]
+            sub = "figures/es" if lang == "es" else "figures"
+            (out_dir / sub).mkdir(exist_ok=True)
+            for k in SCOPES:
+                fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.3), sharey=True)
+                for ax, v in zip(axes, VIEWS):
+                    for h in SHOW_ORDER:
+                        d = alpha_plot[v][h]
+                        ys = d[k]["fnr"]
+                        ax.fill_between(curve_alphas, d[k]["lo"], d[k]["hi"], step="post", color=HASH_COLOURS[h],
+                                        alpha=0.12, lw=0)
+                        i5 = int(round(ALPHA * 1000))
+                        label = f"{NAMES[h]}: {100 * ys[i5]:.1f} %"
+                        ax.step(curve_alphas, ys, where="post", color=HASH_COLOURS[h], ls=HASH_STYLES[h], lw=2,
+                                label=label.replace(".", "," if lang == "es" else "."))
+                        gi = [int(round(g * 1000)) for g in ALPHA_GRID]
+                        ax.plot([curve_alphas[i] for i in gi], [ys[i] for i in gi], "o", ms=3.2, color=HASH_COLOURS[h],
+                                zorder=4)
+                        ax.plot(ALPHA, ys[i5], "o", ms=7, color=HASH_COLOURS[h], mec=SURFACE, mew=1.5, zorder=5)
+                        ax.plot(d["alpha_floor"], 0.022, "^", ms=6, color=HASH_COLOURS[h], mec=SURFACE, mew=0.8, zorder=6)
+                    ax.axvline(ALPHA, color=INK2, lw=0.8, ls=":")
+                    ax.set_title(L[v], fontsize=9.5, color=INK2)
+                    ax.set_xlim(0, CURVE_ALPHA_MAX)
+                    ax.set_xticks([0, 0.2, 0.4, 0.6, 0.8, CURVE_ALPHA_MAX])
+                    ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
+                    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1, decimals=0))
+                    ax.set_ylim(0, 1)
+                    ax.grid(axis="y", color=GRID, lw=0.6)
+                    ax.set_xlabel(L["x"], fontsize=9)
+                    ax.legend(loc="upper right", fontsize=8.5, title=L["leg"], title_fontsize=8.5)
+                axes[0].set_ylabel(L["y"])
+                fig.suptitle(L[k], x=0.01, ha="left", fontsize=11, color=INK)
+                fig.text(0.01, -0.03, L["note"], fontsize=8.5, color=INK2)
+                fig.savefig(out_dir / sub / f"step17b_fnr_vs_alpha_{k}.png", dpi=170, bbox_inches="tight",
+                            metadata={"Software": None})
+                plt.close(fig)
+                written.append(f"{sub}/step17b_fnr_vs_alpha_{k}.png")
     return written
 
 
@@ -916,6 +898,8 @@ def main(argv=None):
     print(f"Step 5 (Analysis P2, hash comparison): {len(ids)} originals, {len(cells)} cells ({len(benign)} benign and "
           f"{len(altering)} editing cells in the averages), {a.resamples} resamples -> {out}")
 
+    type_cols = {et: [col[c] for c in included if stratum[c] == "altering" and cell_type(c)[0] == et]
+                 for et in EDIT_TYPES}
     weights = resample_counts(boot_seed, a.resamples, len(ids))
     checks = {}
     tau, boot, hist_of, fpr_of, fnr_of, ci_of = {}, {}, {}, {}, {}, {}
@@ -929,7 +913,7 @@ def main(argv=None):
         if t_high != refp["reference_points"][h]["tau_high"]:
             raise SystemExit(f"Error: tau_high of {h} recomputed as {t_high}, step 4 recorded "
                              f"{refp['reference_points'][h]['tau_high']}. Nothing was written.")
-        bs = bootstrap_curves(d, weights, benign, altering)
+        bs = bootstrap_curves(d, weights, benign, altering, type_cols=type_cols)
         mine = np.column_stack([fpr, *interval(bs["FPR"]), fnr, *interval(bs["FNR"])])
         gap = float(np.abs(np.round(mine, 9) - curves4[h]).max())
         if gap > 2e-9:
@@ -969,12 +953,10 @@ def main(argv=None):
         print(f"  {h}: FPR(0) = {fpr_of[h][0]:.4f}, FNR(0) = {fnr_of[h][0]:.4f}; at tau_high = {th}: "
               f"FPR = {fpr_of[h][th]:.4f}, FNR = {fnr_of[h][th]:.4f}")
 
-    # ---- step 19: flag rates at tau_high, logistic fit on ln(mask share), paired edit types
-    flag_rows, logi_rows, paired_rows, logistic_plot = [], [], [], {}
+    # ---- step 19: flag rates at tau_high, paired edit types (1.2.0: no logistic fit)
+    flag_rows, paired_rows, area_plot = [], [], {}
     flagged = {h: (dist[h] > tau[h]) & (dist[h] >= 0) for h in HASHES}
     present = dist[HASHES[0]] >= 0
-    orig_index = np.arange(len(ids))
-    logit_target = math.log(DETECT_TARGET / (1 - DETECT_TARGET))
     for h in HASHES:
         hist = hist_of[h]
         rates = {}
@@ -1006,40 +988,11 @@ def main(argv=None):
                               share_flagged=fnum(float(np.mean([rates[c] for c in bench]))), ci_low="", ci_high="",
                               mean_mask_share="", measure="false positive (= FPR(tau_high))"))
 
-        logistic_plot[h] = {}
+        area_plot[h] = {}
         for et in EDIT_TYPES:
             js = [col[c] for c in included if stratum[c] == "altering" and cell_type(c)[0] == et]
-            sel = present[:, js]
-            oi = np.broadcast_to(orig_index[:, None], sel.shape)[sel]
-            x = np.log(mask[:, js][sel])
-            y = flagged[h][:, js][sel].astype(float)
-            b0, b1, conv = logistic_fit(x, y)
-            se0 = se1 = z = p = None
-            g = len(np.unique(oi))
-            if conv:
-                se0, se1, g = clustered_se(x, y, b0, b1, oi)
-                z = b1 / se1 if se1 > 0 else None
-                p = float(2 * stats.norm.sf(abs(z))) if z is not None else None
-            a90 = area_at(b0, b1) if conv else None
-            wb = weights[:, oi]
-            bb0, bb1, bconv = logistic_fit_batch(x, y, wb)
-            ab = np.where(bconv & (bb1 > 0), np.exp((logit_target - bb0) / np.where(bb1 > 0, bb1, 1.0)), np.nan)
-            n_def = int(np.isfinite(ab).sum())
-            a_lo, a_hi = (np.percentile(ab[np.isfinite(ab)], [2.5, 97.5]) if n_def else (None, None))
-            m_obs = np.exp(x)
-            logi_rows.append(dict(hash=h, edit_type=et, tau_high=tau[h], copies=int(x.size), originals=g,
-                                  share_flagged=fnum(float(y.mean())), converged=fnum(conv), b0=fnum(b0), b1=fnum(b1),
-                                  se_b0_clustered=fnum(se0), se_b1_clustered=fnum(se1), z_b1=fnum(z),
-                                  p_b1=fnum(p, 12),
-                                  mask_share_detected_90=fnum(a90), mask_pct_detected_90=fnum(None if a90 is None
-                                                                                             else 100 * a90, 4),
-                                  ci_low=fnum(a_lo), ci_high=fnum(a_hi), resamples_defined=n_def,
-                                  observed_mask_min=fnum(float(m_obs.min())), observed_mask_max=fnum(float(m_obs.max())),
-                                  outside_observed=fnum(None if a90 is None else bool(a90 < m_obs.min()
-                                                                                      or a90 > m_obs.max()))))
-            logistic_plot[h][et] = dict(b0=b0 if conv else None, b1=b1 if conv else None,
-                                        cell_mask=[float(np.nanmean(mask[:, j])) for j in js],
-                                        cell_rate=[float(flagged[h][:, j][present[:, j]].mean()) for j in js])
+            area_plot[h][et] = dict(cell_mask=[float(np.nanmean(mask[:, j])) for j in js],
+                                    cell_rate=[float(flagged[h][:, j][present[:, j]].mean()) for j in js])
 
         for area in AREAS:
             js = {et: col.get(f"{et}_a{area}") for et in EDIT_TYPES}
@@ -1054,7 +1007,7 @@ def main(argv=None):
             paired_rows.append(row)
 
     # ---- step 20: compare the hashes (paired)
-    summary_rows, diff_rows, cq_rows, mc_rows = [], [], [], []
+    summary_rows, diff_rows, mc_rows = [], [], []
     det_boot, det_point = {}, {}
     for h in HASHES:
         t = tau[h]
@@ -1084,16 +1037,9 @@ def main(argv=None):
             r["p_bootstrap"] = fnum(r["p_bootstrap"], 9)
         diff_rows += rows_m
 
-    cq_p = []
     for c in cells:
         j = col[c]
         sel = present[:, j]
-        x = np.column_stack([flagged[h][sel, j] for h in HASHES]).astype(int)
-        q, df, p = cochran_q(x)
-        cq_rows.append(dict(cell=c, stratum=stratum[c], in_averages=fnum(c in included), originals=int(sel.sum()),
-                            **{f"flagged_{h}": int(x[:, i].sum()) for i, h in enumerate(HASHES)},
-                            Q=fnum(q), df=df, p_value=fnum(p, 12)))
-        cq_p.append(p if c in included else None)
         rows_c = []
         for ha, hb in PAIRS:
             xa, xb = flagged[ha][sel, j], flagged[hb][sel, j]
@@ -1107,8 +1053,6 @@ def main(argv=None):
             r["significant_holm_0.05"] = fnum(p <= FAMILY_LEVEL)
             r["p_value"] = fnum(r["p_value"], 12)
         mc_rows += rows_c
-    for r, p in zip(cq_rows, holm(cq_p)):
-        r["p_holm_over_cells"] = fnum(p, 12)
 
     # ---- tau_high without the rotation cells, reported next to the protocol's (Mr. D, 4 Dec 2026)
     benign_nr = [col[c] for c in included if stratum[c] == "benign" and c not in ROTATION_CELLS]
@@ -1202,27 +1146,141 @@ def main(argv=None):
         print(f"  {h}: without rotations tau_high = {tau_nr[h]}: FPR (all benign) = {fpr_of[h][tau_nr[h]]:.4f}, "
               f"FPR without rotations = {fprnr_of[h][tau_nr[h]]:.4f}, detection = {nr_det_point[h]:.4f}")
 
+    # ---- step 17b: FNR against the false-alarm budget alpha, alpha fixed in advance (protocol v4.5)
+    def fnr_cells(hist, cols_k):
+        n = hist.sum(axis=1).astype(float)
+        return (np.cumsum(hist, axis=1) / n[:, None])[cols_k].mean(axis=0)
+
+    scope_cols = {"all_edits": altering, **type_cols}
+    boot_key = {"all_edits": "FNR", **{et: f"FNR_{et}" for et in EDIT_TYPES}}
+    fnr_pt = {h: {k: (fnr_of[h] if k == "all_edits" else fnr_cells(hist_of[h], scope_cols[k])) for k in SCOPES}
+              for h in HASHES}
+    fnr_ci = {h: {k: interval(boot[h][boot_key[k]]) for k in SCOPES} for h in HASHES}
+    view_fpr = {"all_benign": {h: fpr_of[h] for h in HASHES}, "without_rotations": {h: fprnr_of[h] for h in HASHES}}
+    view_fpr_boot = {"all_benign": {h: boot[h]["FPR"] for h in HASHES},
+                     "without_rotations": {h: fprnr_ci[h]["boot"] for h in HASHES}}
+    view_fpr_ci = {v: {h: interval(view_fpr_boot[v][h]) for h in HASHES} for v in VIEWS}
+    view_cells = {"all_benign": len(benign), "without_rotations": len(benign_nr)}
+    view_cols = {"all_benign": benign, "without_rotations": benign_nr}
+    view_tau5 = {"all_benign": tau, "without_rotations": tau_nr}
+    cell_label = {j: c for c, j in col.items()}
+    a_rows, ac_rows, ad_rows, floor_rows = [], [], [], []
+    for v in VIEWS:
+        for alpha in ALPHA_GRID:
+            tau_a = {h: tau_high_of(view_fpr[v][h], alpha) for h in HASHES}
+            if alpha == ALPHA:
+                if tau_a != view_tau5[v]:
+                    raise SystemExit(f"Error: tau at alpha = 5% ({v}) differs from step 20's. Nothing was written.")
+            det_b = {}
+            for k in SCOPES:
+                det_b[k] = {h: 1.0 - boot[h][boot_key[k]][:, tau_a[h]] for h in HASHES}
+            for h in HASHES:
+                t = tau_a[h]
+                for k in SCOPES:
+                    f_pt = float(fnr_pt[h][k][t])
+                    if alpha == ALPHA and k == "all_edits":
+                        ref = det_point[h] if v == "all_benign" else nr_det_point[h]
+                        if abs((1.0 - f_pt) - ref) > 1e-12:
+                            raise SystemExit(f"Error: detection at alpha = 5% ({v}, {h}) differs from step 20's. "
+                                             "Nothing was written.")
+                    lo, hi = fnr_ci[h][k][0][t], fnr_ci[h][k][1][t]
+                    a_rows.append(dict(
+                        view=v, alpha=alpha, hash=h, scope=k, tau=t, benign_cells_used=view_cells[v],
+                        editing_cells_in_scope=len(scope_cols[k]),
+                        FPR_all_benign=fnum(fpr_of[h][t], 9), FPR_all_benign_ci_low=fnum(view_fpr_ci["all_benign"][h][0][t], 9),
+                        FPR_all_benign_ci_high=fnum(view_fpr_ci["all_benign"][h][1][t], 9),
+                        FPR_without_rotations=fnum(fprnr_of[h][t], 9),
+                        FPR_without_rotations_ci_low=fnum(view_fpr_ci["without_rotations"][h][0][t], 9),
+                        FPR_without_rotations_ci_high=fnum(view_fpr_ci["without_rotations"][h][1][t], 9),
+                        FNR=fnum(f_pt, 9), FNR_ci_low=fnum(lo, 9), FNR_ci_high=fnum(hi, 9),
+                        detection=fnum(1.0 - f_pt, 9), detection_ci_low=fnum(1.0 - hi, 9),
+                        detection_ci_high=fnum(1.0 - lo, 9)))
+                flag = (dist[h] > t) & (dist[h] >= 0)
+                for c in cells:
+                    j = col[c]
+                    nc = int(present[:, j].sum())
+                    kk = int(flag[:, j].sum())
+                    clo, chi = clopper_pearson(kk, nc)
+                    et, area = cell_type(c)
+                    ac_rows.append(dict(view=v, alpha=alpha, hash=h, tau=t, cell=c, stratum=stratum[c],
+                                        edit_type=et or "", target_area_pct=area or "", in_averages=fnum(c in included),
+                                        rotation_cell=fnum(c in ROTATION_CELLS), usable_originals=nc, flagged=kk,
+                                        share_flagged=fnum(kk / nc if nc else None), ci_low=fnum(clo), ci_high=fnum(chi),
+                                        measure="false positive" if stratum[c] == "benign" else "detection"))
+            for k in SCOPES:
+                rows_k = []
+                for ha, hb in PAIRS:
+                    dd = det_b[k][ha] - det_b[k][hb]
+                    lo, hi = interval(dd)
+                    diff = (1.0 - fnr_pt[ha][k][tau_a[ha]]) - (1.0 - fnr_pt[hb][k][tau_a[hb]])
+                    rows_k.append(dict(view=v, alpha=alpha, scope=k, hash_a=ha, hash_b=hb, tau_a=tau_a[ha],
+                                       tau_b=tau_a[hb], difference=fnum(float(diff), 9), ci_low=fnum(lo, 9),
+                                       ci_high=fnum(hi, 9), p_bootstrap=bootstrap_p(dd)))
+                for r, pa in zip(rows_k, holm([r["p_bootstrap"] for r in rows_k])):
+                    r["p_holm"] = fnum(pa, 9)
+                    r["significant_holm_0.05"] = fnum(pa <= FAMILY_LEVEL)
+                    r["p_bootstrap"] = fnum(r["p_bootstrap"], 9)
+                ad_rows += rows_k
+    for h in HASHES:
+        for k in SCOPES:
+            floor_rows.append(dict(
+                hash=h, scope=k, FNR_at_0=fnum(float(fnr_pt[h][k][0]), 9), FNR_at_0_ci_low=fnum(fnr_ci[h][k][0][0], 9),
+                FNR_at_0_ci_high=fnum(fnr_ci[h][k][1][0], 9),
+                FPR_at_0_all_benign=fnum(float(fpr_of[h][0]), 9),
+                FPR_at_0_all_benign_ci_low=fnum(view_fpr_ci["all_benign"][h][0][0], 9),
+                FPR_at_0_all_benign_ci_high=fnum(view_fpr_ci["all_benign"][h][1][0], 9),
+                FPR_at_0_without_rotations=fnum(float(fprnr_of[h][0]), 9),
+                FPR_at_0_without_rotations_ci_low=fnum(view_fpr_ci["without_rotations"][h][0][0], 9),
+                FPR_at_0_without_rotations_ci_high=fnum(view_fpr_ci["without_rotations"][h][1][0], 9)))
+    curve_alphas = np.arange(0, int(round(CURVE_ALPHA_MAX * 1000)) + 1) / 1000.0
+    curve_rows, alpha_plot = [], {v: {h: {} for h in HASHES} for v in VIEWS}
+    for v in VIEWS:
+        for h in HASHES:
+            taus_c = np.array([tau_high_of(view_fpr[v][h], float(al)) for al in curve_alphas])
+            alpha_plot[v][h]["tau"] = taus_c
+            alpha_plot[v][h]["alpha_floor"] = float(view_fpr[v][h][0])
+            for k in SCOPES:
+                alpha_plot[v][h][k] = dict(fnr=fnr_pt[h][k][taus_c], lo=fnr_ci[h][k][0][taus_c],
+                                           hi=fnr_ci[h][k][1][taus_c])
+            for i, al in enumerate(curve_alphas):
+                t = int(taus_c[i])
+                row = dict(view=v, alpha=fnum(float(al), 4), hash=h, tau=t, FPR_in_view=fnum(float(view_fpr[v][h][t]), 9))
+                for k in SCOPES:
+                    row[f"FNR_{k}"] = fnum(float(fnr_pt[h][k][t]), 9)
+                    row[f"FNR_{k}_ci_low"] = fnum(float(fnr_ci[h][k][0][t]), 9)
+                    row[f"FNR_{k}_ci_high"] = fnum(float(fnr_ci[h][k][1][t]), 9)
+                curve_rows.append(row)
+    for v in VIEWS:
+        for h in SHOW_ORDER:
+            ex = {r["scope"]: float(r["FNR"]) for r in a_rows if r["view"] == v and r["alpha"] == ALPHA and r["hash"] == h}
+            print(f"  17b {v:17s} {h}: at alpha = 5%: " + ", ".join(f"{k} {100 * ex[k]:.1f}%" for k in SCOPES)
+                  + f"; FPR(0) = {view_fpr[v][h][0]:.3f}")
+
     # ---- write
     out.mkdir(parents=True, exist_ok=True)
     tables = {
         "step17_error_rates_by_hash.csv": (list(rate_rows[0]), rate_rows),
         "step19_flag_rate_by_cell.csv": (list(flag_rows[0]), flag_rows),
-        "step19_logistic_area.csv": (list(logi_rows[0]), logi_rows),
         "step19_edit_types_paired.csv": (list(paired_rows[0]), paired_rows),
         "step20_hash_summary.csv": (list(summary_rows[0]), summary_rows),
         "step20_paired_differences.csv": (list(diff_rows[0]), diff_rows),
-        "step20_cochran_q.csv": (list(cq_rows[0]), cq_rows),
         "step20_mcnemar.csv": (list(mc_rows[0]), mc_rows),
         "step17_fpr_without_rotations.csv": (list(nr_rate_rows[0]), nr_rate_rows),
         "step19_flag_rate_by_cell_without_rotations.csv": (list(nr_flag_rows[0]), nr_flag_rows),
         "step20_hash_summary_without_rotations.csv": (list(nr_summary_rows[0]), nr_summary_rows),
         "step20_paired_differences_without_rotations.csv": (list(nr_diff_rows[0]), nr_diff_rows),
+        "step17b_fnr_by_alpha.csv": (list(a_rows[0]), a_rows),
+        "step17b_flag_rate_by_cell_alpha.csv": (list(ac_rows[0]), ac_rows),
+        "step17b_paired_differences.csv": (list(ad_rows[0]), ad_rows),
+        "step17b_fnr_vs_alpha_curve.csv": (list(curve_rows[0]), curve_rows),
+        "step17b_floor.csv": (list(floor_rows[0]), floor_rows),
     }
     for name, (fields, rows) in tables.items():
         write_csv(out / name, fields, rows)
-    figures = [] if a.no_figures else make_figures(out, hash_rates, tau, ceiling, logistic_plot, len(ids),
+    figures = [] if a.no_figures else make_figures(out, hash_rates, tau, ceiling, area_plot, len(ids),
                                                   nr=dict(tau=tau_nr, fpr=fprnr_ci, cell_rate=nr_cell_rate,
-                                                          cells=cells, col=col, mask=mask, stratum=stratum))
+                                                          cells=cells, col=col, mask=mask, stratum=stratum),
+                                                  alpha_plot=alpha_plot, curve_alphas=curve_alphas)
 
     outputs = list(tables) + figures
     meta = dict(
@@ -1230,7 +1288,8 @@ def main(argv=None):
                       out_dir=str(out), seed=seed, alpha=ALPHA, beta=BETA, min_per_cell=a.min_per_cell,
                       resamples=a.resamples, bootstrap_seed=boot_seed,
                       bootstrap_seed_derivation=f"derive_seed(master seed, '{BOOTSTRAP_LABEL}'), as step 4",
-                      ci_level=CI_LEVEL, holm_level=FAMILY_LEVEL, detect_target=DETECT_TARGET,
+                      ci_level=CI_LEVEL, holm_level=FAMILY_LEVEL, alpha_grid=list(ALPHA_GRID),
+                      curve_alpha_max=CURVE_ALPHA_MAX,
                       figures=not a.no_figures, allow_unpinned=a.allow_unpinned,
                       protocol_values=a.resamples == N_RESAMPLES and a.min_per_cell == MIN_PER_CELL),
         created=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -1251,6 +1310,8 @@ def main(argv=None):
         cells=[dict(cell=c, stratum=stratum[c], usable_originals=total_ok[c], in_averages=c in included) for c in cells],
         tau_high=tau,
         tau_high_without_rotations=tau_nr,
+        tau_by_alpha={v: {h: {str(al): tau_high_of(view_fpr[v][h], al) for al in ALPHA_GRID} for h in HASHES}
+                      for v in VIEWS},
         rotation_cells_left_out=rotations_left_out,
         results={h: dict(FPR_at_0=float(fpr_of[h][0]), FNR_at_0=float(fnr_of[h][0]),
                          FNR_at_tau_high=float(fnr_of[h][tau[h]]), detection_at_tau_high=det_point[h], auc_pooled=boot[h]["auc_point"],
