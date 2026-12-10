@@ -191,7 +191,7 @@ check this script's logic; equality with the real step 4 (P1S4) is checked at ru
 does"). Before release the script was run in the cloud on the 1 December 2026 full-run data with P1S4 2.0.1's
 output: every recomputed step-4 value was equal, and an independent check written with pandas and statsmodels
 found no mismatch in any table. Version 1.1.0 was run on the same data in the cloud on 4 December 2026: the eight
-1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20.
+1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20. Version 1.2.0 was then run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.2.0.sh` (39 tests passed; the checksums of all 30 output files in `run_metadata.json` matched; the ten tables kept from 1.1.0 were byte-identical to the 1.1.0 run, and all 15 tables were byte-identical to the cloud run).
 
 ## Requirements
 
