@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Step 5 of the Distance-vs-Accuracy experiment: Analysis P2, hash comparison, on all originals (protocol v4.5).
+"""Step 5 of the Distance-vs-Accuracy experiment: Analysis P2, hash comparison, on all originals (protocol v4.6).
 
 Protocol steps covered (protocol v4.5, section 7): 17 (error rates against t for the four hashes together: FPR(t)
 and FNR(t), t = 0-64, as one table, one figure of the curves and one figure of FNR against FPR), 17b (FNR against
@@ -26,6 +26,9 @@ have used this step-3 run, and step 4 this step-3b run. tau_high, the pooled AUC
 bootstrap intervals and the ceiling are recomputed here and must equal step 4's; the run stops on any mismatch.
 
 Writes to OUT (a new folder; the run refuses to write into a folder that already holds results).
+1.3.0 (protocol v4.6) changes figures only: the FNR figures draw beta (5%, the target of tau_low) as a horizontal
+reference line, mark FNR(0), the lowest FNR any threshold gives, and state tau_low, or that it is undefined when
+FNR(0) > beta. Every table is byte-identical to 1.2.0.
 1.2.0 (protocol v4.5) drops step19_logistic_area.csv and step20_cochran_q.csv, and adds the step-17b tables and
 figures listed below; every other table is unchanged from 1.1.0. 1.1.0 added the four "without_rotations" tables:
     step17_error_rates_by_hash.csv   one row per t = 0..64: FPR(t) and FNR(t) of pHash, aHash, wHash and dHash side
@@ -84,7 +87,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-SCRIPT_VERSION = "1.2.0"   # 1.2.0 (protocol v4.5): step 17b added; Cochran's Q and the logistic fit no longer computed;
+SCRIPT_VERSION = "1.3.0"   # 1.3.0 (protocol v4.6): figures only; beta (tau_low) drawn as a reference, tables unchanged;
+                           # 1.2.0 (protocol v4.5): step 17b added; Cochran's Q and the logistic fit no longer computed;
                            # 1.1.0 (4 Dec 2026): tau_high without the rotation cells added; 1.0.0 tables unchanged
 
 # ---------------------------------------------------------------- protocol values (section 7)
@@ -187,14 +191,14 @@ DEFINITIONS = {
 ALPHA_LABELS = {
     "en": dict(y="Edits missed (FNR)", x="False-alarm budget α: largest FPR allowed",
                all_benign="FPR over all 24 benign cells (protocol)", without_rotations="FPR over the 21 cells without rotations",
-               leg="missed at α = 5 %",
-               note="Bands: 95% bootstrap (threshold held fixed). Dots: the fixed grid of α. ▲: from this α on, τ = 0 and the FNR cannot fall.",
+               leg="missed at α = 5 %", beta="β = 5 %: target of τ_low",
+               note="Bands: 95% bootstrap (threshold held fixed). Dots: the fixed grid of α. ▲: from this α on, τ = 0 and the FNR cannot fall. ◄: FNR(0), the lowest FNR any threshold gives; dash-dot: β.",
                all_edits="All edits (15 cells)", splice="Splice (insertion), 5 sizes", removal="Removal, 5 sizes",
                copymove="Copy-move, 5 sizes"),
     "es": dict(y="Ediciones no detectadas (FNR)", x="Presupuesto de falsas alarmas α: FPR máxima permitida",
                all_benign="FPR sobre las 24 celdas benignas (protocolo)", without_rotations="FPR sobre las 21 celdas sin rotaciones",
-               leg="no detectadas con α = 5 %",
-               note="Bandas: bootstrap del 95% (umbral fijo). Puntos: la rejilla fija de α. ▲: desde este α, τ = 0 y la FNR ya no puede bajar.",
+               leg="no detectadas con α = 5 %", beta="β = 5 %: meta de τ_low",
+               note="Bandas: bootstrap del 95% (umbral fijo). Puntos: la rejilla fija de α. ▲: desde este α, τ = 0 y la FNR ya no puede bajar. ◄: FNR(0), la FNR más baja que da cualquier umbral; trazo-punto: β.",
                all_edits="Todas las ediciones (15 celdas)", splice="Inserción (splice), 5 tamaños",
                removal="Eliminación (removal), 5 tamaños", copymove="Copiar y mover (copy-move), 5 tamaños"),
 }
@@ -513,6 +517,12 @@ def tau_high_of(fpr, alpha=ALPHA):
     return int(np.argmax(fpr <= alpha + EPS))
 
 
+def tau_low_of(fnr, beta=BETA):
+    """Largest t with FNR(t) <= beta (protocol section 7); None when FNR(0) > beta (undefined, reported as a finding)."""
+    ok = np.flatnonzero(np.asarray(fnr) <= beta + EPS)
+    return int(ok[-1]) if len(ok) else None
+
+
 def auc_from_hist(edited, benign):
     """P(edited distance > benign distance) + 0.5 P(equal), from two histograms over 0..64 (as step 12b)."""
     e, b = np.asarray(edited, float), np.asarray(benign, float)
@@ -646,8 +656,9 @@ def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None,
                 ax.axvspan(min(unrel), max(unrel), color=INK2, alpha=0.10, lw=0)
                 ax.text(max(unrel) + 0.6, 0.86, f"unrelated photographs:\nmean {min(unrel):.1f}–{max(unrel):.1f} bits",
                         color=INK2, fontsize=8, va="top")
-            ax.axhline(ALPHA, color=INK2, lw=1, ls="-.")
-            ax.text(xmax + 0.3, ALPHA, f"{ALPHA:.0%}", color=INK2, fontsize=8, va="center")
+            ref, ref_name = (ALPHA, "α") if m == "FPR" else (BETA, "β")
+            ax.axhline(ref, color=INK2, lw=1, ls="-.")
+            ax.text(xmax + 0.3, ref, f"{ref_name} {ref:.0%}", color=INK2, fontsize=8, va="center")
             zoom_fpr = m == "FPR" and col == 1
             ax.set_xlim(-0.5, xmax + 0.5)
             ax.set_ylim(0, 0.45 if zoom_fpr else 1.0)
@@ -701,6 +712,12 @@ def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None,
                     color=INK2)
     ax.axvline(ALPHA, color=INK2, lw=1, ls="-.")
     ax.text(ALPHA + 0.004, 0.98, f"FPR = {ALPHA:.0%}", color=INK2, fontsize=8, va="top")
+    ax.axhline(BETA, color=INK2, lw=1, ls="-.")
+    lows = {h: tau_low_of(rates[h]["FNR"]) for h in SHOW_ORDER}
+    ax.text(0.01, BETA + 0.012, f"FNR = β = {BETA:.0%}\n" + ("τ_low undefined: FNR(0) = "
+            + ", ".join(f"{NAMES[h]} {rates[h]['FNR'][0]:.1%}" for h in SHOW_ORDER) if all(v is None for v in lows.values())
+            else "τ_low " + ", ".join(f"{NAMES[h]} {lows[h] if lows[h] is not None else 'undefined'}" for h in SHOW_ORDER)),
+            transform=ax.get_yaxis_transform(), ha="left", va="bottom", fontsize=8, color=INK2)
     ax.set_xlim(0, max(float(rates[h]["FPR"][0]) for h in SHOW_ORDER) * 1.08)
     ax.set_ylim(0, 1.0)
     ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
@@ -733,13 +750,18 @@ def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None,
             ax.step(t, r["FNR"], where="post", color=INK, lw=1.6, ls=(0, (1, 1.5)), label="FNR(t), altered copies accepted")
             ax.axhline(ALPHA, color=INK2, lw=1, ls="-.")
             th, tn = taus[h], nr["tau"][h]
+            tl = tau_low_of(r["FNR"])
             ymax = 1.0
             ax.axvline(th + 0.5, color=INK, lw=1.4)
             ax.axvline(tn + 0.5, color=HASH_COLOURS[h], lw=1.4, ls=(0, (4, 2)))
+            if tl is not None:
+                ax.axvline(tl + 0.5, color=INK2, lw=1.2, ls=(0, (1, 2)))
             ax.text(16.2, 0.42,
                     f"solid: τ_high = {th}\n  FPR {r['FPR'][th]:.1%}, FNR {r['FNR'][th]:.1%}\n"
                     f"dashed: τ_high without rotations = {tn}\n  FPR {r['FPR'][tn]:.1%} (all benign), "
-                    f"{f['point'][tn]:.1%} (without rotations)\n  FNR {r['FNR'][tn]:.1%}",
+                    f"{f['point'][tn]:.1%} (without rotations)\n  FNR {r['FNR'][tn]:.1%}\n"
+                    + (f"τ_low (β = {BETA:.0%}) undefined: FNR(0) = {r['FNR'][0]:.1%}" if tl is None
+                       else f"τ_low (β = {BETA:.0%}) = {tl}"),
                     fontsize=8, ha="right", va="top", color=INK,
                     bbox=dict(boxstyle="round,pad=0.4", fc=SURFACE, ec=GRID))
             ax.set_xlim(-0.5, 16.5)
@@ -751,7 +773,7 @@ def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None,
             ax.set_xlabel("Decision distance t (bits)")
         handles, labels = axes[0, 0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=8.5, bbox_to_anchor=(0.5, 0.025))
-        fig.suptitle("τ_high with and without the rotation cells (t = 0–16; bands: 95% bootstrap; dash-dot: 5%)\n"
+        fig.suptitle("τ_high with and without the rotation cells (t = 0–16; bands: 95% bootstrap; dash-dot: 5% = α for FPR, β for FNR)\n"
                      "solid line: τ_high (protocol, all 24 benign cells); dashed line: τ_high without rotate 1°, 2°, 5°",
                      x=0.01, ha="left", fontsize=11)
         fig.text(0.01, 0.005, "Rule: flag as altered if d > t. Step 17, protocol v4.3 (rotations: Mr. D, 4 Dec 2026).",
@@ -808,7 +830,10 @@ def make_figures(out_dir, rates, taus, ceiling, area_plot, n_originals, nr=None,
                         ax.plot([curve_alphas[i] for i in gi], [ys[i] for i in gi], "o", ms=3.2, color=HASH_COLOURS[h],
                                 zorder=4)
                         ax.plot(ALPHA, ys[i5], "o", ms=7, color=HASH_COLOURS[h], mec=SURFACE, mew=1.5, zorder=5)
+                        ax.plot(CURVE_ALPHA_MAX, d[k]["floor"], "<", ms=6, color=HASH_COLOURS[h], mec=SURFACE, mew=0.8,
+                                clip_on=False, zorder=6)
                         ax.plot(d["alpha_floor"], 0.022, "^", ms=6, color=HASH_COLOURS[h], mec=SURFACE, mew=0.8, zorder=6)
+                    ax.axhline(BETA, color=INK2, lw=1, ls="-.", label=L["beta"], zorder=2)
                     ax.axvline(ALPHA, color=INK2, lw=0.8, ls=":")
                     ax.set_title(L[v], fontsize=9.5, color=INK2)
                     ax.set_xlim(0, CURVE_ALPHA_MAX)
@@ -1241,7 +1266,7 @@ def main(argv=None):
             alpha_plot[v][h]["alpha_floor"] = float(view_fpr[v][h][0])
             for k in SCOPES:
                 alpha_plot[v][h][k] = dict(fnr=fnr_pt[h][k][taus_c], lo=fnr_ci[h][k][0][taus_c],
-                                           hi=fnr_ci[h][k][1][taus_c])
+                                           hi=fnr_ci[h][k][1][taus_c], floor=float(fnr_pt[h][k][0]))
             for i, al in enumerate(curve_alphas):
                 t = int(taus_c[i])
                 row = dict(view=v, alpha=fnum(float(al), 4), hash=h, tau=t, FPR_in_view=fnum(float(view_fpr[v][h][t]), 9))

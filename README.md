@@ -1,6 +1,6 @@
 # P1S5 Analysis P2: Hash Comparison (steps 17, 17b, 19 and 20)
 
-Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.5; version 1.2.0), on **all 2,000 originals**,
+Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.6; version 1.3.0), on **all 2,000 originals**,
 for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
 
 - **Step 17, error rates against t, the four hashes together.** The false positive rate FPR(t) (benign copies
@@ -9,6 +9,7 @@ for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
   (full range and a zoom on 0–16, with each hash's τ_high and the axis ceiling of Analysis P1), and one figure of FNR
   against FPR, which compares the hashes at equal false-alarm levels. The values are step 13's (P1S4), recomputed
   here and required to be identical.
+- **β as a reference in the FNR figures (1.3.0, protocol v4.6).** The figures of FNR draw β = 5% (the target of τ_low, the largest t with FNR(t) ≤ β) as a horizontal reference line, mark FNR(0), the lowest FNR any threshold gives, and state τ_low, or that it is undefined when FNR(0) > β. On the 1 December data τ_low is undefined for all four hashes (FNR(0) is 8.3, 23.4, 31.1 and 13.6% for pHash, aHash, wHash and dHash), so no vertical τ_low line exists. This changes figures only: every table is byte-identical to 1.2.0.
 - **Step 18** (map of the two-threshold sweep) and the **two-threshold sweep** itself were dropped in protocol v4.2
   (3 December 2026). The FNR-against-FPR figure of step 17 shows the trade-off between the two errors.
 - **Step 17b, FNR against the false-alarm budget α (1.2.0, protocol v4.5).** For each α of a grid fixed in advance
@@ -191,7 +192,7 @@ check this script's logic; equality with the real step 4 (P1S4) is checked at ru
 does"). Before release the script was run in the cloud on the 1 December 2026 full-run data with P1S4 2.0.1's
 output: every recomputed step-4 value was equal, and an independent check written with pandas and statsmodels
 found no mismatch in any table. Version 1.1.0 was run on the same data in the cloud on 4 December 2026: the eight
-1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20. Version 1.2.0 was then run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.2.0.sh` (39 tests passed; the checksums of all 30 output files in `run_metadata.json` matched; the ten tables kept from 1.1.0 were byte-identical to the 1.1.0 run, and all 15 tables were byte-identical to the cloud run).
+1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20. Version 1.3.0 was run in the cloud on the same data on 10 December 2026: all 15 tables were byte-identical to the 1.2.0 run (figures only changed); 40 tests pass; the run on the Mac Pro is still to do. Version 1.2.0 was run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.2.0.sh` (39 tests passed; the checksums of all 30 output files in `run_metadata.json` matched; the ten tables kept from 1.1.0 were byte-identical to the 1.1.0 run, and all 15 tables were byte-identical to the cloud run).
 
 ## Requirements
 

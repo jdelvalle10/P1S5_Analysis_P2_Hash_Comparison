@@ -59,7 +59,7 @@ class PureFunctions(unittest.TestCase):
         self.assertEqual(len(p5.PAIRS), 6)
         self.assertEqual(p5.ALPHA_GRID, GRID)                 # fixed in advance by protocol v4.5
         self.assertEqual(p5.CURVE_ALPHA_MAX, 0.95)
-        self.assertEqual(p5.SCRIPT_VERSION, "1.2.0")
+        self.assertEqual(p5.SCRIPT_VERSION, "1.3.0")
         self.assertFalse(any(hasattr(p5, n) for n in ("cochran_q", "logistic_fit", "area_at", "clustered_se")))
 
     def test_tau_high_of_other_alphas(self):
@@ -408,6 +408,13 @@ class EndToEnd(unittest.TestCase):
         run(self.root, out2, "--no-figures")
         for name in TABLES:
             self.assertEqual((self.out / name).read_bytes(), (out2 / name).read_bytes(), name)
+
+    def test_tau_low_reference(self):
+        # 1.3.0: tau_low = largest t with FNR(t) <= beta; None (undefined) when FNR(0) > beta
+        self.assertEqual(p5.BETA, 0.05)
+        self.assertIsNone(p5.tau_low_of(np.array([0.08, 0.30, 0.60, 1.0])))
+        self.assertEqual(p5.tau_low_of(np.array([0.01, 0.04, 0.05, 0.30, 1.0])), 2)
+        self.assertEqual(p5.tau_low_of(np.array([0.05 + 5e-13, 0.5, 1.0])), 0)       # tolerance 1e-12
 
     def test_figures(self):
         out3 = self.tmp / "out3"
