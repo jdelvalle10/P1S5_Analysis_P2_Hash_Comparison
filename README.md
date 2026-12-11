@@ -1,6 +1,6 @@
 # P1S5 Analysis P2: Hash Comparison (steps 17, 17b, 19 and 20)
 
-Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.5; version 1.2.0), on **all 2,000 originals**,
+Analysis P2's hash comparison for the Distance-vs-Accuracy experiment (protocol v4.6; version 1.3.0), on **all 2,000 originals**,
 for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
 
 - **Step 17, error rates against t, the four hashes together.** The false positive rate FPR(t) (benign copies
@@ -9,6 +9,7 @@ for aHash, dHash, pHash and wHash (ImageHash 4.3.2, 64 bits).
   (full range and a zoom on 0–16, with each hash's τ_high and the axis ceiling of Analysis P1), and one figure of FNR
   against FPR, which compares the hashes at equal false-alarm levels. The values are step 13's (P1S4), recomputed
   here and required to be identical.
+- **β as a reference in the FNR figures (1.3.0, protocol v4.6).** The figures of FNR draw β = 5% (the target of τ_low, the largest t with FNR(t) ≤ β) as a horizontal reference line, mark FNR(0), the lowest FNR any threshold gives, and state τ_low, or that it is undefined when FNR(0) > β. On the 1 December data τ_low is undefined for all four hashes (FNR(0) is 8.3, 23.4, 31.1 and 13.6% for pHash, aHash, wHash and dHash), so no vertical τ_low line exists. This changes figures only: every table is byte-identical to 1.2.0.
 - **Step 18** (map of the two-threshold sweep) and the **two-threshold sweep** itself were dropped in protocol v4.2
   (3 December 2026). The FNR-against-FPR figure of step 17 shows the trade-off between the two errors.
 - **Step 17b, FNR against the false-alarm budget α (1.2.0, protocol v4.5).** For each α of a grid fixed in advance
@@ -47,54 +48,61 @@ The steps of the experiment protocol (version 4.5, 10 December 2026; step 18 dro
 
 ```mermaid
 flowchart TB
-  subgraph A["A. Fix the protocol before any data exists"]
+  subgraph G0["Fix the protocol"]
     direction LR
-    S1["1. Criteria table from the literature<br/><i>document</i>"]
-    S2["2. Pre-register the protocol<br/><i>document</i>"]
+    S1["<b>1. Criteria table</b><br/>literature, document"]
+    S2["<b>2. Pre-register protocol</b><br/>document"]
     S1 --> S2
   end
-  subgraph B["B. Build the dataset"]
+  subgraph G1["Build the dataset"]
     direction LR
-    S3["3. Select 2,000 originals<br/>from COCO train + val<br/><b>P1S1</b>"]
-    S4["4. Partition 1,000 / 1,000<br/><i>keeps splice donors and<br/>reference pairs within a group</i><br/><b>P1S2</b>"]
-    S5["5. Catalogues<br/>24 benign + 15 altering cells<br/><b>P1S2</b>"]
-    S6["6. Generate and store<br/>every copy<br/><b>P1S2</b>"]
-    S7["7. Visual QA<br/>contact sheets<br/><b>P1S2</b><br/><i>sheets made by P1S2;<br/>inspection by the researcher</i>"]
+    S3["<b>3. Originals</b><br/>2,000 COCO images"]
+    S4["<b>4. Partition</b><br/>1,000 / 1,000 groups"]
+    S5["<b>5. Catalogues</b><br/>24 benign + 15 altering"]
+    S6["<b>6. Copies</b><br/>generate and store all"]
+    S7["<b>7. Visual QA</b><br/>contact sheets"]
     S3 --> S4 --> S5 --> S6 --> S7
   end
-  subgraph C["C. Hash and measure"]
+  subgraph G2["Hash and measure"]
     direction LR
-    S8["8. Hash: aHash, dHash,<br/>pHash, wHash<br/><b>P1S3</b>"]
-    S9["9. Distances to the original<br/>and unrelated pairs<br/><b>P1S3</b>"]
-    S10["10. Sanity checks<br/>and counts per cell<br/><b>P1S3</b>"]
-    S9b["9b. Pinned photograph:<br/>distance to every original<br/><b>P1S3b</b>"]
+    S8["<b>8. Hashing</b><br/>aHash, dHash, pHash, wHash"]
+    S9["<b>9. Distances</b><br/>copy to original, unrelated pairs"]
+    S10["<b>10. Checks</b><br/>sanity checks, counts per cell"]
+    S9b["<b>9b. Pinned photo</b><br/>distance to every original"]
     S8 --> S9 --> S10 --> S9b
   end
-  subgraph D["D. Analysis P1: axis ceiling, all 2,000 originals"]
+  subgraph G3["Ceiling, distances, separation"]
     direction LR
-    S11["11a. Axis ceiling: unrelated pairs,<br/>pinned photograph, 32 bits<br/><b>P1S4</b>"]
+    S11["<b>11a. Ceiling</b><br/>axis ceiling, 32 bits"]
+    S11b["<b>11b. Describe</b><br/>copy distances"]
+    S11c["<b>11c. Benign</b><br/>per original: hashes, distances"]
+    S11d["<b>11d. Altering</b><br/>same, plus mask share"]
+    S12["<b>12. Separation</b><br/>Wilcoxon, AUC"]
+    S11 --> S11b --> S11c --> S11d --> S12
   end
-  subgraph E["E. Analysis P2: error curves and hash comparison, all 2,000 originals"]
+  subgraph G4["Error curves"]
     direction LR
-    S11b["11b. Describe the<br/>copy distances<br/><b>P1S4</b>"]
-    S11c["11c. Benign transformations<br/>per original: hashes, distance<br/>to original and to reference<br/><b>P1S4b</b>"]
-    S11d["11d. Content-altering<br/>transformations per original:<br/>same, plus mask share<br/><b>P1S4b</b>"]
-    S12["12. Separation P0<br/>Wilcoxon, AUC<br/><b>P1S4</b>"]
-    S13["13. Error curves<br/>FPR, FNR, BER<br/>and reference points<br/><b>P1S4</b>"]
-    S14["14. Uncertainty<br/>bootstrap, beta-binomial<br/><b>P1S4</b>"]
-    S15["15. Cell check<br/><b>P1S4</b>"]
-    S16["16. Held-out validation<br/><i>not used for now</i>"]
-    S17["17. Error rates against t,<br/>four hashes together;<br/>FNR against FPR<br/><b>P1S5</b>"]
-    S17b["17b. FNR against the<br/>false-alarm budget α<br/><b>P1S5</b>"]
-    S19["19. Break down by edit,<br/>area and cell<br/><b>P1S5</b><br/><i>Q4 not yet</i>"]
-    S20["20. Compare hashes<br/>(paired)<br/><b>P1S5</b>"]
-    S11b --> S11c --> S11d --> S12 --> S13 --> S14 --> S15 --> S16 --> S17 --> S17b --> S19 --> S20
+    S13["<b>13. Curves</b><br/>FPR, FNR, BER"]
+    S14["<b>14. Intervals</b><br/>bootstrap, beta-binomial"]
+    S15["<b>15. Cell check</b><br/>check each cell"]
+    S17["<b>17. Error vs t</b><br/>four hashes, τ_high"]
+    S17b["<b>17b. FNR vs α</b><br/>false-alarm budget"]
+    S13 --> S14 --> S15 --> S17 --> S17b
   end
-  subgraph F["F. Report"]
+  subgraph G5["Break down and compare"]
     direction LR
-    S21["21. Report per hash"]
+    S19["<b>19. Breakdown</b><br/>by edit, area, cell"]
+    S20["<b>20. Compare</b><br/>hashes, paired"]
+    S19 --> S20
   end
-  A --> B --> C --> D --> E --> F
+  subgraph G6["Still to do"]
+    direction LR
+    SQ4["<b>Q4 features</b><br/>image characteristics"]
+    SB["<b>β study</b><br/>vary β (τ_low)"]
+    S21["<b>21. Report</b><br/>per hash"]
+    SQ4 ~~~ SB ~~~ S21
+  end
+  G0 --> G1 --> G2 --> G3 --> G4 --> G5 --> G6
   classDef this fill:#0b5cad,stroke:#0b5cad,color:#ffffff,stroke-width:3px
   classDef other fill:#cfe3f7,stroke:#0b5cad,color:#0b2a4a
   classDef manual fill:#eeeeee,stroke:#888888,color:#333333
@@ -102,7 +110,7 @@ flowchart TB
   class S17,S17b,S19,S20 this
   class S3,S4,S5,S6,S7,S8,S9,S10,S9b,S11,S11b,S11c,S11d,S12,S13,S14,S15 other
   class S1,S2 manual
-  class S16,S21 pending
+  class SQ4,SB,S21 pending
 ```
 
 **Dark blue:** this repository (P1S5), protocol steps 17, 17b, 19 and 20. **Light blue:** the other finished scripts (P1S1 · P1S1_COCO_Dataset_Retriever, step 3; P1S2 · P1S2_Copy_Generator, steps 4–7; P1S3 · P1S3_Hash_Distances, steps 8–10; P1S3b · P1S3b_Pinned_Reference, step 9b; P1S4 · P1S4_Analysis_P1_Error_curves, steps 11a–15; P1S4b · P1S4b_Benign_Transformation_Analysis, steps 11c–11d). **Grey:** protocol documents, not scripts. **Dashed:** steps not used for now, or not started.
@@ -191,7 +199,7 @@ check this script's logic; equality with the real step 4 (P1S4) is checked at ru
 does"). Before release the script was run in the cloud on the 1 December 2026 full-run data with P1S4 2.0.1's
 output: every recomputed step-4 value was equal, and an independent check written with pandas and statsmodels
 found no mismatch in any table. Version 1.1.0 was run on the same data in the cloud on 4 December 2026: the eight
-1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20. Version 1.2.0 was then run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.2.0.sh` (39 tests passed; the checksums of all 30 output files in `run_metadata.json` matched; the ten tables kept from 1.1.0 were byte-identical to the 1.1.0 run, and all 15 tables were byte-identical to the cloud run).
+1.0.0 tables were byte-identical to the 1.0.0 run on the Mac Pro, and the new tables were checked independently. Version 1.2.0 was run in the cloud on the same data: the four tables staged for comparison (steps 17 and 20) were byte-identical to the 1.1.0 run on the Mac Pro, and α = 5% of step 17b reproduced step 20. Version 1.3.0 was run in the cloud on the same data on 10 December 2026: all 15 tables were byte-identical to the 1.2.0 run (figures only changed); 40 tests pass. Version 1.3.0 was then run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.3.0.sh` (40 tests passed; every checksum, including the 30 output files in `run_metadata.json`, matched; all 15 tables were byte-identical to the 1.2.0 run). Version 1.2.0 was run on the Mac Pro on 10 December 2026 with `run_hash_comparison_v1.2.0.sh` (39 tests passed; the checksums of all 30 output files in `run_metadata.json` matched; the ten tables kept from 1.1.0 were byte-identical to the 1.1.0 run, and all 15 tables were byte-identical to the cloud run).
 
 ## Requirements
 
